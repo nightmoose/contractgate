@@ -131,7 +131,7 @@ if (result.ok) storeInvoice(result.payload);
 ```
 
 The returned `payload` is the **egress-sanitized** form the gateway
-produced via `POST /egress/{contract_id}`; forward this downstream. Do
+produced via `POST /egress/{contract_id}`. Forward this downstream. Do
 not forward `resp.choices[0].message.content` after a `block` or `fail`
 disposition. See [`egress-validation-reference.md`](egress-validation-reference.md).
 
