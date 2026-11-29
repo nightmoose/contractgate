@@ -1,11 +1,11 @@
-# DataContractGate — Integration Playbook for Coding Agents
+# DataContractGate: Integration Playbook for Coding Agents
 
 **Read this file top to bottom, then execute it.** It is written for an AI
 coding agent (Claude, Cursor, Codex, Copilot) working inside a user's
 repository. Every step is concrete; no step requires the user to read
 documentation.
 
-- **Product:** DataContractGate — semantic data-contract enforcement at ingestion.
+- **Product:** DataContractGate: semantic data-contract enforcement at ingestion.
   Rejects bad events *before* they reach a warehouse, lakehouse, or ML pipeline.
 - **Repo:** <https://github.com/nightmoose/contractgate>
 - **API base URL:** `https://api.datacontractgate.com`
@@ -13,7 +13,7 @@ documentation.
 
 **What you are going to build:** a contract YAML committed to the user's repo,
 deployed as a `stable` version, and their event producer calling the validation
-gateway — verified with a dry run before anything writes.
+gateway, verified with a dry run before anything writes.
 
 **Try one event before you ask for a key.** The anonymous playground compiles
 YAML and validates one event. It stores nothing: no contract row, no audit
@@ -55,11 +55,11 @@ Reference: <https://github.com/nightmoose/contractgate/blob/main/docs/public-pla
 > `list_contracts`. They wrap the same endpoints, with argument validation
 > and no shell-escaping. Setup: <https://app.datacontractgate.com/mcp-reference.md>.
 > The rest of this playbook stays authoritative for the flow, contract shape,
-> and semantics — only the transport changes.
+> and semantics; only the transport changes.
 
 ---
 
-## §0 — Preconditions
+## §0: Preconditions
 
 1. Deploying and live ingest need an API key. Validating a sample does not
    (see above). When the job is to deploy and the user has no key:
@@ -90,7 +90,7 @@ the same key from the host process environment.)
 
 ---
 
-## §1 — Find the event shape in the user's repo
+## §1: Find the event shape in the user's repo
 
 You need 5–20 **real** sample events. Do not invent them. Search the repo for
 where structured events are produced or written:
@@ -103,7 +103,7 @@ where structured events are produced or written:
 | Webhook or API route handlers that accept a payload | `routes/`, `api/`, `handlers/` |
 | Existing fixtures: `*.json`, `*.ndjson`, `fixtures/`, `testdata/` | tests |
 
-Prefer real fixtures or logged payloads over hand-written examples — inference
+Prefer real fixtures or logged payloads over hand-written examples: inference
 quality is bounded by sample quality. Record, for later steps:
 
 - the **event name** (snake_case, e.g. `user_events`, `property_listings`);
@@ -112,7 +112,7 @@ quality is bounded by sample quality. Record, for later steps:
 
 ---
 
-## §2 — Infer a draft contract from the samples
+## §2: Infer a draft contract from the samples
 
 ```bash
 curl -sS -X POST "https://api.datacontractgate.com/contracts/infer" \
@@ -128,7 +128,7 @@ curl -sS -X POST "https://api.datacontractgate.com/contracts/infer" \
   }'
 ```
 
-Request body: `{ name, description?, samples: [ ... ] }` — every sample must be a
+Request body: `{ name, description?, samples: [ ... ] }`; every sample must be a
 JSON **object**. Response:
 
 ```json
@@ -147,7 +147,7 @@ response shape:
 | `POST /contracts/infer/proto` | Protobuf schema |
 | `POST /contracts/infer/openapi` | OpenAPI spec |
 
-CLI alternative — runs entirely locally, no key needed, pipes into stdout or a
+CLI alternative: runs entirely locally, no key needed, pipes into stdout or a
 file:
 
 ```bash
@@ -159,9 +159,9 @@ Inference is a **starting point, not the answer.** Continue to §3.
 
 ---
 
-## §3 — Write the contract file
+## §3: Write the contract file
 
-Write `contracts/<name>.yaml` in the user's repo. Use exactly this structure —
+Write `contracts/<name>.yaml` in the user's repo. Use exactly this structure:
 this format is locked; do not introduce keys that are not listed in the field
 reference below.
 
@@ -203,23 +203,23 @@ metrics:
 | Key | Applies to | Notes |
 |---|---|---|
 | `name` | all | Field name exactly as it appears in the JSON event. |
-| `type` | all | One of `string`, `integer`, `number` (alias for `float`), `boolean`, `object`, `array`, `date`, `any`. `date` = `YYYY-MM-DD` string, real calendar date. Use `any` sparingly — it weakens the contract. |
+| `type` | all | One of `string`, `integer`, `number` (alias for `float`), `boolean`, `object`, `array`, `date`, `any`. `date` = `YYYY-MM-DD` string, real calendar date. Use `any` sparingly: it weakens the contract. |
 | `required` | all | **Defaults to `true` when omitted.** Write it explicitly on every field so intent is visible in review. |
 | `pattern` | `string` | Regex the value must match. |
 | `enum` | `string`, `integer` | Allowed value set. |
 | `min` / `max` | `integer`, `number` | Inclusive numeric bounds. |
 | `min_length` / `max_length` | `string` | Length bounds. |
 | `properties` | `object` | Nested list of field definitions, same shape. |
-| `items` | `array` | Element constraints — a single field definition. |
+| `items` | `array` | Element constraints: a single field definition. |
 | `transform` | `string` only | PII transform applied *after* validation (`kind: mask`/`hash`, optional `style`). A transform on a non-string field is a load-time error. |
 
-`glossary[]` takes `field`, `description`, and optional `constraints` —
+`glossary[]` takes `field`, `description`, and optional `constraints`:
 documentation only, not enforced. `metrics[]` and `quality[]` are optional;
 leave them out rather than guessing.
 
 ### Tighten the inference before committing
 
-Do this pass explicitly — it is where the contract stops being a schema and
+Do this pass explicitly: it is where the contract stops being a schema and
 starts being a contract:
 
 1. **Enums:** if a field has a small closed set of values in the samples and the
@@ -236,7 +236,7 @@ Optional top-level keys you may set when the user asks for them, not by default:
 
 ---
 
-## §4 — Deploy the contract as a stable version
+## §4: Deploy the contract as a stable version
 
 Preferred: use the `contractgate` CLI. It reads the YAML file directly, so
 there is nothing to escape and no `jq` dependency. Install once:
@@ -271,12 +271,12 @@ What this does: finds or creates the contract identity by `name`, inserts the
 version from the YAML as **`stable`**, and deprecates any previously stable
 version (`deprecated_count`).
 
-- **`409 Conflict`** — that `(name, version)` already exists. Bump `version:` in
+- **`409 Conflict`**: that `(name, version)` already exists. Bump `version:` in
   the YAML (e.g. `"1.1"`) and re-deploy. Never edit a deployed version in place.
 - Deploy is refused while the contract has pending quarantined events.
 
 **Save `contract_id`.** It is the only value from this step you need next.
-Put it in the user's config or environment (e.g. `CONTRACTGATE_CONTRACT_ID`) —
+Put it in the user's config or environment (e.g. `CONTRACTGATE_CONTRACT_ID`);
 it is not a secret.
 
 HTTP fallback if the CLI is not available (Windows without a Rust toolchain,
@@ -305,7 +305,7 @@ jq -n \
 
 ---
 
-## §5 — Wire the producer to the gateway
+## §5: Wire the producer to the gateway
 
 ```
 POST /v1/ingest/{contract_id}
@@ -320,7 +320,7 @@ Body: a JSON **array** of event objects, a **single** object (treated as a
 | Param | Default | Meaning |
 |---|---|---|
 | `version` | latest `stable` | Pin a specific contract version. |
-| `dry_run` | `false` | Validate only — no audit row, no quarantine, no forward, no metered usage. |
+| `dry_run` | `false` | Validate only: no audit row, no quarantine, no forward, no metered usage. |
 | `atomic` | `false` | All-or-nothing: if any event fails, nothing is persisted. |
 
 Response body (`V1IngestResponse`):
@@ -345,7 +345,7 @@ Response body (`V1IngestResponse`):
 
 **HTTP status encodes the batch outcome:** `200` all passed · `207 Multi-Status`
 partial · `422 Unprocessable Entity` all failed. Treat `207` and `422` as
-"contract violations", not as transport errors — read `results[].violations`.
+"contract violations", not as transport errors; read `results[].violations`.
 
 ### TypeScript
 
@@ -399,7 +399,7 @@ for r in result.results:
 ```
 
 The SDK also ships a pure-Python local validator (`Contract.from_yaml(...)`) for
-unit tests and pre-commit hooks — no network required. Use it to gate CI.
+unit tests and pre-commit hooks, no network required. Use it to gate CI.
 
 GitHub Action (copy into the user's `.github/workflows/contractgate.yml`):
 
@@ -422,18 +422,18 @@ repos:
 
 ### Where to put the call
 
-Insert validation at the boundary where events **leave** the user's system —
+Insert validation at the boundary where events **leave** the user's system:
 immediately before the Kafka produce, warehouse insert, or outbound POST you
 found in §1. Do not scatter it across call sites; wrap the existing send in one
 function like the above and call that.
 
 ### Zapier
 
-If the events are not produced in this repo — a CRM, a form, a sheet, anything a Zap pulls — do not write a client. The producer is the DataContractGate action **Validate Record**, which posts one object to `POST /v1/ingest/{contract_id}`. A failure is quarantined and the Zap stops. The next step writes `payload` only. Setup, including the commands that put the action in the Zap editor: [`docs/zapier.md`](zapier.md).
+If the events are not produced in this repo (a CRM, a form, a sheet, anything a Zap pulls), do not write a client. The producer is the DataContractGate action **Validate Record**, which posts one object to `POST /v1/ingest/{contract_id}`. A failure is quarantined and the Zap stops. The next step writes `payload` only. Setup, including the commands that put the action in the Zap editor: [`docs/zapier.md`](zapier.md).
 
 ---
 
-## §6 — Verify with a dry run (do this before removing `dry_run`)
+## §6: Verify with a dry run (do this before removing `dry_run`)
 
 Send one event you know is **good** and one you know is **bad** (wrong enum
 value, missing required field, negative amount):
@@ -450,7 +450,7 @@ curl -sS -X POST \
 ```
 
 Expect `207`, `passed: 1`, `failed: 1`, and a violation on `event_type` for
-index 1. If **both** pass, your contract is too loose — go back to §3 and
+index 1. If **both** pass, your contract is too loose: go back to §3 and
 tighten enums, patterns, and `required`. If **both** fail, read the violations:
 usually a type mismatch (epoch seconds typed as `string`) or a `required` field
 the samples didn't have.
@@ -459,18 +459,18 @@ Only when the dry run behaves correctly, remove `dry_run=true`.
 
 ---
 
-## §7 — Confirm in the dashboard
+## §7: Confirm in the dashboard
 
 At <https://app.datacontractgate.com> → **Contracts → your contract**:
 
-- **Audit** — every validated event with its decision and contract version.
-- **Quarantine** — rejected events, replayable after you fix the contract or the
+- **Audit**: every validated event with its decision and contract version.
+- **Quarantine**: rejected events, replayable after you fix the contract or the
   producer.
-- **Usage** — metered event counts against the plan.
+- **Usage**: metered event counts against the plan.
 
 ---
 
-## §8 — Errors you will actually hit
+## §8: Errors you will actually hit
 
 | Status | Meaning | Fix |
 |---|---|---|
@@ -479,39 +479,39 @@ At <https://app.datacontractgate.com> → **Contracts → your contract**:
 | `404` | Unknown `contract_id`, or it belongs to another org. | Re-read `contract_id` from the §4 response. |
 | `409` | `(name, version)` already deployed. | Bump `version:` in the YAML. |
 | `413` | Body too large. | 1 MB on most endpoints; 10 MB on `/contracts/infer/*` and `/v1/ingest/*`. Split the batch. |
-| `422` | Every event in the batch failed validation. | Read `results[].violations` — this is a data or contract problem, not a transport problem. |
+| `422` | Every event in the batch failed validation. | Read `results[].violations`; this is a data or contract problem, not a transport problem. |
 | `429` | Rate limited. | Back off and retry; batch events instead of sending one per request. |
 
 ---
 
-## §9 — Do not
+## §9: Do not
 
 - **Do not invent contract fields** that are not in the samples or confirmed by
   the repo. A wrong contract rejects good data.
 - **Do not "fix" failing validation by removing the gate**, widening a field to
   `any`, or deleting the offending constraint. Report the violations to the user
-  and ask which side is wrong — the contract or the producer.
+  and ask which side is wrong: the contract or the producer.
 - **Do not commit API keys**, or interpolate one into a code sample, README, or
   chat message.
 - **Do not use `POST /playground/validate` or `POST /public/playground/validate`**
   for production wiring. The first is the signed-in scratchpad. The second is
   the anonymous try-it route (no key, nothing stored). Production traffic is
   `POST /v1/ingest/{contract_id}`.
-- **Do not edit a deployed version in place** — deploy a new `version:`.
+- **Do not edit a deployed version in place**: deploy a new `version:`.
 - **Do not skip §6.** Dry-run first is the only reason a mistake here is
   reversible.
 
 ---
 
-## §10 — Wire the outbound door (egress)
+## §10: Wire the outbound door (egress)
 
-The same contract can gate what **leaves** your system. `POST /egress/{contract_id}` runs the identical `validate()` engine on any outbound payload — a reverse-ETL row, a notebook export, a state object headed to a decision model.
+The same contract can gate what **leaves** your system. `POST /egress/{contract_id}` runs the identical `validate()` engine on any outbound payload: a reverse-ETL row, a notebook export, a state object headed to a decision model.
 
-**Do this only when the outbound payload differs from the ingest payload.** If the outbound object is the same shape as ingest, reuse the same `contract_id` — no second contract needed.
+**Do this only when the outbound payload differs from the ingest payload.** If the outbound object is the same shape as ingest, reuse the same `contract_id`; no second contract needed.
 
 When the outbound shape is different (a condensed state, a different object type):
 
-1. **Collect 5–20 known-good outbound samples** — the last payloads you are willing to stand behind. Do not infer from the fouled output the trash process emitted; infer from the last clean output.
+1. **Collect 5–20 known-good outbound samples**: the last payloads you are willing to stand behind. Do not infer from the fouled output the trash process emitted; infer from the last clean output.
 
 2. **Infer a second contract** from those samples, the same way as §2. Write it to `contracts/<name>_egress.yaml`.
 
@@ -535,9 +535,9 @@ When the outbound shape is different (a condensed state, a different object type
    | `passed` / `failed` | Batch summary |
    | `violations` | Per-record rule violations |
 
-   Default disposition is `block` — failing records are dropped from `payload`, passing records still ship.
+   Default disposition is `block`: failing records are dropped from `payload`, passing records still ship.
 
-5. **Verify:** send one known-bad object (wrong enum, negative amount) and one known-good object in the same batch. Expect `207`, `passed: 1`, `failed: 1`. If both pass, the contract is too loose — go back and tighten it.
+5. **Verify:** send one known-bad object (wrong enum, negative amount) and one known-good object in the same batch. Expect `207`, `passed: 1`, `failed: 1`. If both pass, the contract is too loose: go back and tighten it.
 
 6. **Wire the producer:** immediately before the downstream POST, call `POST /egress/{contract_id}` (live, `dry_run` omitted). **Forward `response.payload` only.** Never forward the original request body after a `block` or `fail` response.
 
@@ -564,7 +564,7 @@ Dry-run first. Set `dry_run=false` only after the dry run behaves correctly.
 
 **Do not:**
 - Infer the egress contract from the fouled output of the process you are gating.
-- Forward the original request body after a `block` or `fail` — forward `response.payload`.
+- Forward the original request body after a `block` or `fail`; forward `response.payload`.
 - Add an `egress:` key to the contract YAML. Disposition is call-time; the YAML format is unchanged.
 
 ---
@@ -582,5 +582,5 @@ Dry-run first. Set `dry_run=false` only after the dry run behaves correctly.
 
 **Self-hosting instead?** `git clone https://github.com/nightmoose/contractgate
 && make demo` runs the real gateway locally at `http://localhost:3000` with no
-account, no key, and no cloud dependency. The steps above still apply — swap the
+account, no key, and no cloud dependency. The steps above still apply: swap the
 base URL and drop the `X-Api-Key` header.

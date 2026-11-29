@@ -1,4 +1,4 @@
-# `contractgate test` — Local Contract Dry-Run Reference
+# `contractgate test`: Local Contract Dry-Run Reference
 
 **RFC-076 | Added 2026-06-01**
 
@@ -28,10 +28,10 @@ contractgate test --contract <FILE> --data <FILE|-> [OPTIONS]
 
 `--data` accepts four shapes:
 
-- **NDJSON** — one JSON object per line (streams large files without loading all into memory).
-- **JSON array** — `[{...}, {...}]`.
-- **Single JSON object** — `{...}` (one record; fastest inner-loop iteration).
-- **CSV** — one header row plus one record per line, typed against the contract.
+- **NDJSON**: one JSON object per line (streams large files without loading all into memory).
+- **JSON array**: `[{...}, {...}]`.
+- **Single JSON object**: `{...}` (one record; fastest inner-loop iteration).
+- **CSV**: one header row plus one record per line, typed against the contract.
   This is what `contractgate synth --format csv` writes, so a synth CSV file can
   be checked back against the same contract.
 
@@ -40,7 +40,7 @@ needs either a `.csv` extension or an explicit `--data-format csv` (stdin, or a
 file without that extension).
 
 A malformed line in NDJSON, or a malformed row in CSV, is reported as a
-record-level error (with its index) rather than aborting — the remaining
+record-level error (with its index) rather than aborting; the remaining
 records still run.
 
 ### CSV typing
@@ -52,7 +52,7 @@ the name is walked as a native nested or array path (`shipping.country`,
 `number`, and `boolean` fields parse to a JSON number or boolean; anything
 else (and any cell that fails to parse) stays a JSON string, so the validator
 reports a clear type mismatch instead of a parse error. An empty cell means no
-value for that column — the key is left out of the record entirely, the same
+value for that column: the key is left out of the record entirely, the same
 as an optional field `synth --format csv` had nothing to put there. A required
 field left empty is still reported missing, exactly as a JSON record that
 leaves the key out would be.
@@ -66,7 +66,7 @@ leaves the key out would be.
 | `2` | Load or parse error: contract won't compile, data file unreadable, or unparseable top-level JSON. |
 
 Codes `0` and `1` mean the engine ran successfully. Code `2` means the tool
-couldn't start — distinguish it from `1` in CI to tell "my data is bad" from
+couldn't start; distinguish it from `1` in CI to tell "my data is bad" from
 "my harness is broken."
 
 ## Human output (default)
@@ -144,13 +144,13 @@ contractgate test --contract c.yaml --data big_sample.ndjson --fail-fast
 ## What `contractgate test` does NOT do
 
 - No remote contract lookup (`id:uuid` is not supported; pass a local YAML path).
-- No metric formula evaluation — `validate_metric` checks min/max envelope only;
+- No metric formula evaluation: `validate_metric` checks min/max envelope only;
   formula metrics are skipped (the same way the hot-path engine skips them today).
   The dev loop reports exactly what production enforces.
 - No Kafka, no server, no `--features scaffold` required.
 
 ## See also
 
-- [`contractgate validate`](./cli-reference.md) — check whether a contract YAML is well-formed.
-- [`contractgate enforce`](./cli-reference.md) — shadow-enforce against live Kafka traffic.
-- [`contractgate infer`](./cli-reference.md) — derive a contract from a JSON response or Newman export.
+- [`contractgate validate`](./cli-reference.md): check whether a contract YAML is well-formed.
+- [`contractgate enforce`](./cli-reference.md): shadow-enforce against live Kafka traffic.
+- [`contractgate infer`](./cli-reference.md): derive a contract from a JSON response or Newman export.

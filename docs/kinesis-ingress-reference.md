@@ -1,4 +1,4 @@
-# Kinesis Ingress — API Reference
+# Kinesis Ingress: API Reference
 
 **RFC:** 026  
 **Status:** Accepted  
@@ -45,7 +45,7 @@ counted drop is not written to the audit log.
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `KINESIS_AWS_REGION` | No | `us-east-1` | AWS region for provisioned streams. Stored per-row so changing it only affects new contracts. |
-| `ENCRYPTION_KEY` | Yes (with feature) | — | 32-byte hex string (64 hex chars) used as the AES-256-GCM key for encrypting IAM secrets at rest. |
+| `ENCRYPTION_KEY` | Yes (with feature) | - | 32-byte hex string (64 hex chars) used as the AES-256-GCM key for encrypting IAM secrets at rest. |
 | AWS credential variables | Yes | instance role | Standard chain: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, or instance/task role. |
 
 ---
@@ -58,7 +58,7 @@ All endpoints require a valid `x-api-key` header.
 
 Return the current Kinesis ingress configuration for a contract.
 
-**Path parameter:** `contract_id` — UUID of the contract.
+**Path parameter:** `contract_id`: UUID of the contract.
 
 **Response `200 OK`:**
 
@@ -90,10 +90,10 @@ present in the `POST` (enable) and credential-rotation responses.
 ### `POST /contracts/{contract_id}/kinesis-ingress`
 
 Enable Kinesis ingress for a contract. Provisions the three streams and a scoped
-IAM user. Idempotent — if ingress is already enabled, returns `200 OK` with the
+IAM user. Idempotent: if ingress is already enabled, returns `200 OK` with the
 existing config (secret not re-exposed).
 
-**Path parameter:** `contract_id` — UUID of the contract.
+**Path parameter:** `contract_id`: UUID of the contract.
 
 **Request body:** empty (no body required).
 
@@ -119,7 +119,7 @@ existing config (secret not re-exposed).
 ```
 
 `iam_secret_access_key` is included **only** in this response. Save it
-immediately — it cannot be retrieved again without rotating credentials.
+immediately; it cannot be retrieved again without rotating credentials.
 
 **Response `200 OK`** (already enabled): same shape, `iam_secret_access_key` absent.
 
@@ -175,6 +175,7 @@ The provisioned IAM user receives an inline policy scoped to the three streams:
 | Action | Stream |
 |---|---|
 | `kinesis:PutRecord`, `kinesis:PutRecords` | raw (`-raw`) only |
+
 | `kinesis:GetRecords`, `kinesis:GetShardIterator`, `kinesis:DescribeStream`, `kinesis:ListShards` | clean and quarantine only |
 
 The raw stream is write-only to the data producer; the clean and quarantine
@@ -196,7 +197,7 @@ openssl rand -hex 32
 ```
 
 Without `ENCRYPTION_KEY` set (and without the `kinesis-ingress` feature), the
-fallback stores a base64-encoded plaintext as a stub — **not safe for
+fallback stores a base64-encoded plaintext as a stub: **not safe for
 production**.
 
 ---

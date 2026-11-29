@@ -1,4 +1,4 @@
-# DataContractGate — Production Runbook
+# DataContractGate: Production Runbook
 
 **Audience:** operators of the hosted gateway (`contractgate-api` on Fly).  
 **Last updated:** 2026-11-10  
@@ -14,7 +14,7 @@
 | Dashboard | Vercel | Talks to Fly API + Supabase Auth/PostgREST |
 | Postgres | Supabase | Contracts, audit, quarantine, orgs, API keys |
 
-**Local equivalents:** `make demo` / `docker compose` — not production.
+**Local equivalents:** `make demo` / `docker compose`; not production.
 
 ---
 
@@ -30,7 +30,7 @@ curl -sS https://api.datacontractgate.com/health
 curl -sS https://api.datacontractgate.com/ready
 ```
 
-**Gotcha:** `/health` 200 while JWT path panics → dashboard “CORS”/502. Always check **logs** for panics (see §6).
+**Gotcha:** `/health` 200 while JWT path panics: dashboard “CORS”/502. Always check **logs** for panics (see §6).
 
 The pool pings an idle connection before checkout and closes it when the ping errors or exceeds 2 seconds, so a dead socket is replaced instead of wedging every later request. Connections older than `CONTRACTGATE_DB_POOL_MAX_LIFETIME_SECS` (default 30 minutes; acquire timeout stays 8s, idle timeout 60s) are closed even if they stay busy. `fly.toml` probes `GET /ready` every 15s (5s timeout, 30s grace). One failure returns 503 and the service check stops routing to that machine; it does not restart it. Three consecutive failures exit the process. `[[restart]]` `policy = "on-failure"` (10 retries) starts it again. `policy = "always"` is not used: it would fight `auto_stop_machines` if that were turned back on. Production currently sets `auto_stop_machines = 'off'` with `min_machines_running = 2` (see §5).
 
@@ -40,7 +40,7 @@ The pool pings an idle connection before checkout and closes it when the ping er
 
 ### Preferred: CI after merge to `main`
 
-GitHub Actions `CI` → job **Deploy — Fly.io** (needs all required checks green).  
+GitHub Actions `CI` → job **Deploy: Fly.io** (needs all required checks green).  
 Uses `FLY_API_TOKEN` secret. Builds Docker image from repo `Dockerfile`.
 
 ### Manual deploy (break-glass)
@@ -58,7 +58,7 @@ fly deploy -a contractgate-api --remote-only
 3. Confirm machines: `fly status -a contractgate-api`
 4. Smoke: `/health`, `/ready`, signed-in dashboard **Contracts** list.
 
-Rust release builds with Kafka/Kinesis features commonly take **10–20 minutes** on remote builders — not hung.
+Rust release builds with Kafka/Kinesis features commonly take **10–20 minutes** on remote builders; not hung.
 
 ### Rollback
 
@@ -108,7 +108,7 @@ Vercel server renders of the catalog share one egress address, and that address 
 fly secrets set CONTRACTGATE_TRUSTED_SSR_TOKEN="$(openssl rand -hex 32)" -a contractgate-api
 ```
 
-On the Vercel project, set `CONTRACTGATE_TRUSTED_SSR_TOKEN` to that same value as a server environment variable (Production, and Preview if preview renders should bypass). The dashboard sends it as `X-DCG-SSR-Token` only from server-side catalog fetches (`dashboard/lib/catalog.ts`). It must not be named `NEXT_PUBLIC_*` — that prefix would ship the secret in the browser bundle. With the variable unset on either side, behavior is unchanged.
+On the Vercel project, set `CONTRACTGATE_TRUSTED_SSR_TOKEN` to that same value as a server environment variable (Production, and Preview if preview renders should bypass). The dashboard sends it as `X-DCG-SSR-Token` only from server-side catalog fetches (`dashboard/lib/catalog.ts`). It must not be named `NEXT_PUBLIC_*`: that prefix would ship the secret in the browser bundle. With the variable unset on either side, behavior is unchanged.
 
 ### Invalid API keys
 
@@ -149,8 +149,8 @@ After max restart count, machines stay **stopped** → edge **502** with **no CO
 
 ### A. Dashboard contracts fail with “CORS” + 502
 
-1. `fly logs` — look for `panic`, `CryptoProvider`, `SIGABRT`
-2. `fly status` — machines stopped?
+1. `fly logs`: look for `panic`, `CryptoProvider`, `SIGABRT`
+2. `fly status`: machines stopped?
 3. Do **not** start by changing CORS. Fix crash or bring machines up.
 4. See JWT CryptoProvider incident (internal record, available on request)
 
@@ -184,7 +184,7 @@ After max restart count, machines stay **stopped** → edge **502** with **no CO
 ## 7. Database migrations
 
 ```bash
-# Local / CI only — production is operator-applied
+# Local / CI only; production is operator-applied
 # Never run destructive migrate against prod from a laptop without a plan
 ```
 
@@ -199,7 +199,7 @@ When adding a migration:
 enforce. Metering **fails open** if the table is missing (ingest continues,
 unmetered), but apply 032 first so Free/Growth limits actually work.
 
-**Drift detection:** operator-owned — compare `supabase/migrations/*.sql` to
+**Drift detection:** operator-owned; compare `supabase/migrations/*.sql` to
 prod `supabase_migrations.schema_migrations` when applying (no scheduled CI;
 deliberately not automated).
 
@@ -222,7 +222,7 @@ cargo run --bin contractgate-server -- usage-reconcile
 | Dashboard | Hard-refresh contracts list signed-in |
 | DB | Supabase dashboard status |
 
-**Escalation:** founder / NightMoose — product is pre-public-scale; no 24/7 rotation yet.
+**Escalation:** founder / NightMoose; product is pre-public-scale; no 24/7 rotation yet.
 Customer-facing targets: [Support SLA](../support-sla.md).
 
 ---
@@ -258,7 +258,7 @@ Customer-facing targets: [Support SLA](../support-sla.md).
   and `deploy-fly-staging` runs `flyctl deploy -c fly.staging.toml --image …`.
   Prod registry push and `deploy-fly` are guarded to `refs/heads/main`.
 
-## Kafka / Confluent ingress — disabled (2026-10-14)
+## Kafka / Confluent ingress: disabled (2026-10-14)
 
 The Confluent Cloud account is closed. `KAFKA_ENABLED` defaults to **false**
 (`fly.toml` sets it explicitly): boot does not restore Kafka consumers and

@@ -1,4 +1,4 @@
-# ODCS v3.1.0 Gap Analysis — DataContractGate
+# ODCS v3.1.0 Gap Analysis: DataContractGate
 
 > **Superseded in part (2026-10-15):** see [`strict-odcs.md`](strict-odcs.md) for the current export/import shape. Extensions now live in the root `customProperties[]` array, constraints are also written as native ODCS fields, and floats export as `number`.
 
@@ -17,21 +17,21 @@ Gaps fall into two directions:
 - **ODCS→CG gaps:** ODCS mandatory/recommended fields that DataContractGate does not currently produce. These are blockers for the "ODCS Conformant" claim.
 
 Each gap has a proposed remedy. Remedies are one of:
-- **Inject at export** — the data exists in CG; just needs to be serialized to ODCS format
-- **Extension namespace** — no ODCS home; preserve via `x-contractgate-*`
-- **Schema change** — CG native YAML needs a new optional field
-- **Drop on export** — safe to omit from ODCS output (no semantic loss for downstream consumers)
-- **Deferred** — needed for full conformance but not a Week 2 blocker
+- **Inject at export**: the data exists in CG; just needs to be serialized to ODCS format
+- **Extension namespace**: no ODCS home; preserve via `x-contractgate-*`
+- **Schema change**: CG native YAML needs a new optional field
+- **Drop on export**: safe to omit from ODCS output (no semantic loss for downstream consumers)
+- **Deferred**: needed for full conformance but not a Week 2 blocker
 
 ---
 
-## Part A — CG Features with No ODCS Equivalent
+## Part A: CG Features with No ODCS Equivalent
 
 ### CG-GAP-001 · `compliance_mode` (RFC-004 strict field enforcement)
 
 **CG field:** `Contract.compliance_mode` (bool, default false)  
 **What it does:** When true, the validator rejects any event field not declared in `ontology.entities`. This is a per-contract, per-version enforcement policy that fires at ingestion time.  
-**ODCS status:** No equivalent. ODCS does not define runtime enforcement behaviour — it is a schema description standard, not a validator.  
+**ODCS status:** No equivalent. ODCS does not define runtime enforcement behaviour; it is a schema description standard, not a validator.  
 **Round-trip risk:** HIGH. Importing an ODCS contract into CG with no `compliance_mode` signal would silently default to `false`, changing enforcement behaviour for contracts that originated in CG with `compliance_mode: true`.  
 **Proposal:** Preserve via `x-contractgate-compliance-mode: true` at the ODCS document top level. On import, CG reads this extension key and restores the flag. On export it is always written regardless of value (write `false` explicitly to avoid import defaulting to wrong value).  
 **Extension placement:** Top-level document key.  
@@ -42,13 +42,13 @@ Each gap has a proposed remedy. Remedies are one of:
 ### CG-GAP-002 · Validation constraints: `pattern`, `enum`, `min`, `max`, `min_length`, `max_length`
 
 **CG fields:** Per-entity on `FieldDefinition`  
-**What they do:** Machine-executable constraints that fire at per-event validation time. They are the core of DataContractGate's value proposition — the validation engine relies on them directly.  
+**What they do:** Machine-executable constraints that fire at per-event validation time. They are the core of DataContractGate's value proposition: the validation engine relies on them directly.  
 **ODCS status:** No structural equivalent in `schema[].properties[]`. ODCS `quality[]` rules can express some of these (threshold `mustBe`, `mustBeGreaterThan`, etc.) but:
 1. They are intended as dataset-level quality metrics, not per-event schema enforcement.
 2. They use SQL-expression evaluation models, not the CG validator's field-level constraint model.
 3. `pattern` (regex), `enum`, `min_length`, and `max_length` have no quality-rule equivalents at all.
 
-**Round-trip risk:** CRITICAL. If these constraints are dropped on export, re-importing the ODCS document into CG produces a contract with no validation rules — behavioural change, potential data quality failures downstream.  
+**Round-trip risk:** CRITICAL. If these constraints are dropped on export, re-importing the ODCS document into CG produces a contract with no validation rules: behavioural change, potential data quality failures downstream.  
 **Proposal:**
 - For `min` / `max`: additionally emit as `quality[].mustBeGreaterThan` / `mustBeLessThan` on the matching property so ODCS-native tooling benefits from the constraint information (use dimension: `validity`).
 - For all six: always preserve originals as `customProperties` extensions on the matching `properties[]` entry:
@@ -81,7 +81,7 @@ customProperties:
 **What it does:** Carries business definitions, constraints text, and synonyms for each field. This is the semantic layer that makes contracts human-readable to data stewards and AI systems that consume the contract.  
 **ODCS status:** No top-level glossary section. ODCS distributes business meaning across per-property fields: `description`, `businessName`, and `authoritativeDefinitions`.  
 **Round-trip risk:** MEDIUM. The semantic content can be partially re-assembled from `properties[].description`, but `constraints` and `synonyms` are lost entirely. Any downstream CG tooling (AI classification, contract diff, semantic search) that reads glossary entries would break on re-import.  
-**Proposal — two-part strategy:**
+**Proposal: two-part strategy:**
 1. **Lossy ODCS representation** (for ODCS consumers): merge `glossary[].description` → `schema[].properties[n].description`; merge `glossary[].synonyms[0]` → `schema[].properties[n].businessName`.
 2. **Lossless round-trip preservation**: write the entire glossary block verbatim as `x-contractgate-glossary` at the top level of the exported document.
 
@@ -107,7 +107,7 @@ x-contractgate-glossary:
 - **Field-bound metrics** (`field` + `min`/`max`): real-time per-event bounds validation. Ingest pipeline enforces these.
 - **Formula metrics** (`formula` string): aggregate KPI definitions for downstream analytics. CG stores these for reference; they are not evaluated at ingest time.
 
-**ODCS status:** Field-bound metric bounds partially map to `quality[]` rules. Formula metrics have no ODCS structural home whatsoever — there is no formula expression language in the spec.  
+**ODCS status:** Field-bound metric bounds partially map to `quality[]` rules. Formula metrics have no ODCS structural home whatsoever: there is no formula expression language in the spec.  
 **Round-trip risk:** HIGH for formula metrics (complete information loss if dropped). MEDIUM for field-bound metrics (bounds recoverable from quality rules; `type` annotation lost).  
 **Proposal:**
 - **Field-bound** `min`/`max`: emit as `schema[].properties[n].quality[]` (see CG-GAP-002 rationale) AND preserve full metric definition in `x-contractgate-metrics`.
@@ -133,7 +133,7 @@ x-contractgate-metrics:
 
 **CG field:** `FieldDefinition.transform` (optional, on string-typed fields)  
 **What it does:** Declares a post-validation PII transformation to apply at ingest: `mask`, `hash`, `drop`, or `redact`. The `pii_salt` in `ContractIdentity` is the keying material for `hash` and `format_preserving` mask.  
-**ODCS status:** No equivalent. ODCS `schema[].properties[].encryptedName` is the closest field — it stores the alternate name of an encrypted column, not the transformation operation. ODCS `transformLogic` / `transformDescription` describe lineage transforms, not runtime PII operations.  
+**ODCS status:** No equivalent. ODCS `schema[].properties[].encryptedName` is the closest field: it stores the alternate name of an encrypted column, not the transformation operation. ODCS `transformLogic` / `transformDescription` describe lineage transforms, not runtime PII operations.  
 **Round-trip risk:** CRITICAL. If transforms are dropped on export and re-import, PII fields will no longer be masked/hashed/redacted at ingest. Potential compliance failure (GDPR, CCPA). This is DataContractGate's most important differentiator.  
 **Proposal:** Preserve transform declaration as `customProperties` on the matching property. Additionally populate `classification: restricted` (or `classification: confidential`) on the property to signal sensitivity to ODCS-native tools.
 
@@ -190,7 +190,7 @@ schema:
 
 ---
 
-## Part B — ODCS Mandatory Fields Missing in DataContractGate
+## Part B: ODCS Mandatory Fields Missing in DataContractGate
 
 ### ODCS-GAP-001 · `apiVersion` (MANDATORY)
 
@@ -198,7 +198,7 @@ schema:
 **Required value:** `"v3.1.0"`  
 **CG status:** Not present anywhere.  
 **Impact:** Without this field, the document is not valid ODCS v3.1.0.  
-**Proposal:** Inject at export time. Value is always `"v3.1.0"` (pinned to Week 1 analysis; update only when CG explicitly upgrades ODCS support). Never add to CG native YAML — it belongs only in the ODCS output format.  
+**Proposal:** Inject at export time. Value is always `"v3.1.0"` (pinned to Week 1 analysis; update only when CG explicitly upgrades ODCS support). Never add to CG native YAML: it belongs only in the ODCS output format.  
 **Week 2 action:** Export layer always writes this.
 
 ---
@@ -245,7 +245,7 @@ schema:
 
 ---
 
-## Part C — ODCS Recommended Fields Assessment
+## Part C: ODCS Recommended Fields Assessment
 
 | ODCS Field | Verdict | Rationale |
 |------------|---------|-----------|
@@ -259,11 +259,11 @@ schema:
 | `authoritativeDefinitions` | **Deferred** | Catalog integration (Collibra, Atlan, etc.). Low priority for v0.1.x. |
 | `slaProperties` | **Deferred** | SLA metadata is a future roadmap item. No current CG data to populate this. |
 | `support` | **Deferred** | Contact channels. Low urgency for Week 2. |
-| `contractCreatedTs` | **Add (Week 2)** | Free — derive from `ContractVersion.created_at`. Zero cost to export. |
+| `contractCreatedTs` | **Add (Week 2)** | Free; derive from `ContractVersion.created_at`. Zero cost to export. |
 
 ---
 
-## Part D — Round-Trip Risk Register
+## Part D: Round-Trip Risk Register
 
 The following issues, if unresolved before Week 2 implementation starts, will cause import→export→import round-trips to produce semantically different contracts.
 
@@ -275,6 +275,6 @@ The following issues, if unresolved before Week 2 implementation starts, will ca
 | RT-004 | Formula metrics are unrepresentable in ODCS without the `x-contractgate-metrics` top-level extension. | HIGH | Week 2 design |
 | RT-005 | `compliance_mode: true` defaults to `false` on import if the extension key is absent. | HIGH | Week 2 design |
 | RT-006 | Nested object properties must be flattened or represented as child schemas. Strategy choice affects round-trip fidelity. | MEDIUM | Structural decision before Week 2 |
-| RT-007 | ODCS `status: retired` maps to CG `deprecated` on import — lossy. | LOW | Document in import log |
+| RT-007 | ODCS `status: retired` maps to CG `deprecated` on import, lossy. | LOW | Document in import log |
 | RT-008 | ODCS quality rule `mustBeGreaterThan` is exclusive; CG `min` is inclusive. Off-by-one on round-trip if not handled. | LOW | Week 2 implementation detail |
 | RT-009 | Foreign ODCS contracts (not originated from CG) lack `x-contractgate-*` extensions entirely. Import layer must never fail-hard on missing extensions; it must produce a valid (if reduced-fidelity) CG contract. | MEDIUM | Week 2 import error handling |

@@ -1,4 +1,4 @@
-# URL Contract Inference — API Reference
+# URL Contract Inference: API Reference
 
 **RFC:** 037 (SSRF hardening: RFC-049)  
 **Status:** Accepted  
@@ -84,10 +84,10 @@ The endpoint handles several common upstream JSON shapes automatically:
 
 | Shape | Handling |
 |---|---|
-| `[{…}, {…}, …]` — array of objects | Inferred directly |
-| `{…}` — single object | Wrapped in `[obj]`, inferred as a 1-row sample |
+| `[{…}, {…}, …]`: array of objects | Inferred directly |
+| `{…}`: single object | Wrapped in `[obj]`, inferred as a 1-row sample |
 | `{"data": […]}`, `"items"`, `"results"`, `"records"`, `"rows"` | Inner array unwrapped |
-| `[["col1","col2"],[val,val],…]` — json_rows (Census API) | Header row detected; data rows converted to objects |
+| `[["col1","col2"],[val,val],…]`: json_rows (Census API) | Header row detected; data rows converted to objects |
 
 ---
 
@@ -107,13 +107,13 @@ Blocked ranges:
 | `10.0.0.0/8` | RFC 1918 private |
 | `172.16.0.0/12` | RFC 1918 private (172.16–172.31) |
 | `192.168.0.0/16` | RFC 1918 private |
-| `169.254.0.0/16` | Link-local / APIPA — **includes AWS metadata endpoint 169.254.169.254** |
+| `169.254.0.0/16` | Link-local / APIPA (**includes AWS metadata endpoint 169.254.169.254**) |
 | `fe80::/10` | IPv6 link-local |
 | `fc00::/7` | IPv6 unique local (fc00:: and fd00::) |
 | `ff00::/8` | IPv6 multicast |
 | `224.0.0.0/4` | IPv4 multicast |
 | `240.0.0.0/4` | IPv4 reserved/broadcast |
-| `::ffff:0:0/96` | IPv4-mapped — inherits IPv4 block rules |
+| `::ffff:0:0/96` | IPv4-mapped, inherits IPv4 block rules |
 
 To close the DNS rebinding window, the first allowed `SocketAddr` returned by
 the resolver is **pinned** into the HTTP client via `ClientBuilder::resolve()`.
@@ -124,7 +124,7 @@ redirected by a subsequent DNS lookup.
 
 ## Redirects are not followed
 
-As of RFC-049, the HTTP client is built with `Policy::none()` — **redirects are
+As of RFC-049, the HTTP client is built with `Policy::none()`: **redirects are
 not followed**. A `301`, `302`, or any other 3xx response from the upstream is
 treated as a non-2xx status and the endpoint returns `400 Bad Request`.
 
@@ -215,6 +215,6 @@ The header row is automatically detected and each data row becomes a JSON object
 
 ## Related
 
-- [csv-inference-reference.md](csv-inference-reference.md) — CSV inference from a local document.
-- [RFC-037](rfcs/037-api-source-contract-creation.md) — original design.
-- [RFC-049](rfcs/049-ssrf-redirect-hardening.md) — SSRF redirect hardening.
+- [csv-inference-reference.md](csv-inference-reference.md): CSV inference from a local document.
+- [RFC-037](rfcs/037-api-source-contract-creation.md): original design.
+- [RFC-049](rfcs/049-ssrf-redirect-hardening.md): SSRF redirect hardening.

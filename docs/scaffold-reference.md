@@ -1,4 +1,4 @@
-# contractgate scaffold — Reference
+# contractgate scaffold: Reference
 
 Generate a draft DataContractGate contract from a live Kafka topic or a local
 schema file, then validate events against it in shadow mode before promoting.
@@ -11,7 +11,7 @@ schema file, then validate events against it in shadow mode before promoting.
 PII candidates, and emits a draft CG YAML contract ready for human review.
 
 `contractgate enforce --mode shadow` replays sampled events through the existing
-validation engine against a draft contract and reports violations — without
+validation engine against a draft contract and reports violations, without
 touching the live ingest path.
 
 The scaffolder is **read-only**. It never commits Kafka offsets, never writes
@@ -37,7 +37,7 @@ Credentials are read from environment variables or `~/.contractgate/credentials.
 
 ## Scaffold from a file
 
-The fastest way to get started — no Kafka required.
+The fastest way to get started: no Kafka required.
 
 ```bash
 # JSON array or NDJSON
@@ -96,7 +96,7 @@ contractgate scaffold <topic>
     --records <N>                   (default: 1000)
     --wall-clock <seconds>          (default: 30)
     --output <file.yaml>            (default: stdout)
-    --contract-id <uuid>            (merge mode — requires existing contract)
+    --contract-id <uuid>            (merge mode: requires existing contract)
     --dry-run                       (print merge diff; write no files)
     --from-earliest                 (start from topic beginning instead of tail)
 
@@ -124,7 +124,7 @@ contractgate enforce --mode shadow
 ```
 
 Shadow enforcement runs as a separate process. It calls the same `validate()`
-function used by the live ingest path — identical logic, zero changes to hot
+function used by the live ingest path: identical logic, zero changes to hot
 path code.
 
 ---
@@ -133,9 +133,9 @@ path code.
 
 | Code | Meaning |
 |------|---------|
-| 0 | Success — no violations (shadow) or clean scaffold |
+| 0 | Success, no violations (shadow) or clean scaffold |
 | 1 | Violations found in shadow mode (report written to `--output`) |
-| 2 | Fatal error — connection failure, parse error, or auth failure |
+| 2 | Fatal error: connection failure, parse error, or auth failure |
 | 3 | Schema drift detected during re-scaffold merge |
 | 4 | PII candidates detected (non-fatal; suppress with `--no-pii-exit`) |
 
@@ -144,7 +144,7 @@ path code.
 ## Reading the emitted contract
 
 `contractgate scaffold` emits a standard CG YAML contract. Fields are inferred from the
-sampled events. PII candidates are flagged with `# TODO` annotations — they
+sampled events. PII candidates are flagged with `# TODO` annotations; they
 are **never** emitted as live YAML `transform` blocks, regardless of
 confidence.
 
@@ -153,7 +153,7 @@ Example output:
 ```yaml
 version: "1.0"
 name: "orders"
-description: "Scaffolded from topic 'orders' — 5000 samples, 2026-05-06"
+description: "Scaffolded from topic 'orders', 5000 samples, 2026-05-06"
 
 ontology:
   entities:
@@ -162,7 +162,7 @@ ontology:
       required: true
 
     # scaffold: pii-candidate confidence=0.45 reason="field_name:email"
-    # TODO: review PII — consider transform.kind: hash or mask
+    # TODO: review PII; consider transform.kind: hash or mask
     # transform:
     #   kind: hash
     #   salt_env: CG_SALT_ORDERS
@@ -219,7 +219,7 @@ When you run `contractgate scaffold --contract-id <uuid>`, the new scaffold outp
 |-----------|--------|
 | You edited a field; schema unchanged | Your edit is preserved |
 | Schema changed; you didn't touch the field | Scaffold update is accepted |
-| Both you and the schema changed the field | **Conflict** — your version kept, annotated with `# scaffold: conflict` |
+| Both you and the schema changed the field | **Conflict**: your version kept, annotated with `# scaffold: conflict` |
 | Field disappeared from topic | Warning printed; your field is preserved (exit code 3) |
 | New field appeared in topic | New field added from scaffold |
 
@@ -237,7 +237,7 @@ The emitted contract is annotated:
 
 ```yaml
 # scaffold: sr-unavailable; schema-driven inference skipped
-# Quality warning: field types inferred from raw bytes only — review carefully
+# Quality warning: field types inferred from raw bytes only, review carefully
 ```
 
 Pass `--require-sr` to abort instead of degrading. Pass `--accept-sr-fallback`

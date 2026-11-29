@@ -1,4 +1,4 @@
-# POST /v1/ingest/{contract_id} — Endpoint Reference
+# POST /v1/ingest/{contract_id}: Endpoint Reference
 
 The bulk HTTP ingest endpoint is DataContractGate's universal connector: anything
 that can make an HTTP POST can validate events against a contract.
@@ -28,8 +28,8 @@ Idempotency-Key: <opaque_string>        # optional
 | `version` | string  | latest `stable` | Semver pin (e.g. `1.2.0`). Defaults to the latest stable version. |
 | `dry_run` | boolean | `false`         | Validate without persisting to audit log, quarantine, or forward. |
 | `atomic`  | boolean | `false`         | All-or-nothing semantics: if any event fails, nothing is persisted. |
-| `batch_id` | string | — | Optional run id stored on quarantine rows. Alias of `run_id` and of `X-Batch-Id`. Max 255 characters. See [Per-run quarantine](quarantine-batch-reference.md). |
-| `run_id` | string | — | Alias of `batch_id`. |
+| `batch_id` | string | n/a | Optional run id stored on quarantine rows. Alias of `run_id` and of `X-Batch-Id`. Max 255 characters. See [Per-run quarantine](quarantine-batch-reference.md). |
+| `run_id` | string | n/a | Alias of `batch_id`. |
 
 ### Request headers
 
@@ -51,12 +51,12 @@ Idempotency-Key: <opaque_string>        # optional
 ]
 ```
 
-**Single JSON object** (`application/json`) — treated as a 1-event batch:
+**Single JSON object** (`application/json`), treated as a 1-event batch:
 ```json
 { "user_id": "u_123", "event_type": "login", "timestamp": 1714000001 }
 ```
 
-**NDJSON** (`application/x-ndjson`) — one object per line:
+**NDJSON** (`application/x-ndjson`), one object per line:
 ```
 {"user_id":"u_123","event_type":"purchase","timestamp":1714000000,"amount":49.99}
 {"user_id":"u_456","event_type":"login","timestamp":1714000001}
@@ -155,7 +155,7 @@ tolerate their absence.
 | Code | Meaning                                                              |
 |------|----------------------------------------------------------------------|
 | 200  | All events passed.                                                   |
-| 207  | Mixed — some passed, some failed.                                    |
+| 207  | Mixed: some passed, some failed.                                    |
 | 400  | Malformed body, empty batch, size limit exceeded.                    |
 | 401  | Missing or invalid API key.                                          |
 | 413  | Body > 10 MB or a single event > 1 MB.                              |
@@ -187,7 +187,7 @@ span 100–200 ms). The same bucket applies to every authenticated route
 ## Idempotency
 
 Add the `Idempotency-Key` header to make any request idempotent within a
-24-hour window. The key is opaque — use a UUID, transaction ID, or any
+24-hour window. The key is opaque: use a UUID, transaction ID, or any
 unique string (max 255 chars).
 
 **Same key + same body → cached response:**
@@ -231,7 +231,7 @@ POST /v1/ingest/{contract_id}@1.0.0        # same thing (D1, 2026-10-14)
 `?version=` wins if both are given. The same `{id}@{version}` form works on
 `/ingest` and `/egress`.
 
-### Deprecated pin — same 422 on every route
+### Deprecated pin: same 422 on every route
 
 Pinning a `deprecated` version on `/v1/ingest`, `/ingest` or `/egress`
 returns **422** with `"code": "contract_version_deprecated"`, the pinned

@@ -52,17 +52,17 @@ way to disable auth, it defaults off, and it must never be set in production.
 
 ---
 
-## Org scoping — by-ID routes (RFC-047)
+## Org scoping: by-ID routes (RFC-047)
 
 Every `GET / PATCH / DELETE /contracts/{id}/…` and version route is now
 org-scoped at the application layer.  The backend connects as the Supabase
 service role (bypassing RLS), so the application enforces isolation itself:
 
 - A request with a valid token whose org does not own the target contract
-  receives **404 Not Found** (never 403 — UUID existence is not revealed).
+  receives **404 Not Found** (never 403; UUID existence is not revealed).
 - A request with no resolvable org on a prod deployment receives
   **401 Unauthorized**.
-- In dev mode (`CONTRACTGATE_DEV_NO_AUTH=1`) org scoping is disabled — all
+- In dev mode (`CONTRACTGATE_DEV_NO_AUTH=1`) org scoping is disabled: all
   contracts are visible regardless of org, preserving `make demo` behaviour.
 
 Routes that are intentionally unscoped (use their own scoping mechanism):
@@ -72,14 +72,14 @@ Routes that are intentionally unscoped (use their own scoping mechanism):
 | `POST /ingest/{id}` | key's `allowed_contract_ids` |
 | `POST /v1/ingest/{id}` | key's `allowed_contract_ids` |
 | `POST /egress/{id}` | key's `allowed_contract_ids` |
-| `GET /public-contracts` | public — curated catalog (the dashboard list). No auth. |
-| `GET /public-contracts/*` | public — no auth |
+| `GET /public-contracts` | public: curated catalog (the dashboard list). No auth. |
+| `GET /public-contracts/*` | public, no auth |
 | `GET /published/{ref}` | public or link-token |
-| `GET /catalog` | public — org publications with visibility `public`. The hosted API returns `[]`. |
+| `GET /catalog` | public: org publications with visibility `public`. The hosted API returns `[]`. |
 
 ---
 
-## Breaking change — `x-org-id` header removed (RFC-048)
+## Breaking change: `x-org-id` header removed (RFC-048)
 
 **Prior to 2026-05-22**, the backend accepted a client-supplied `x-org-id`
 header as a fallback when no `ValidatedKey` was present.  This header is
@@ -94,12 +94,12 @@ must now rely on the Bearer JWT or a DB-backed API key for org context.
 (The `x-org-id` header is still honoured **only** in dev mode,
 `CONTRACTGATE_DEV_NO_AUTH=1`, where no `ValidatedKey` is injected.)
 
-The dashboard's `OrgProvider` has been updated accordingly — it no longer
+The dashboard's `OrgProvider` has been updated accordingly; it no longer
 calls `setApiOrgId` or sends `x-org-id`.
 
 ---
 
-## CORS policy — `DASHBOARD_ORIGIN` (RFC-050)
+## CORS policy: `DASHBOARD_ORIGIN` (RFC-050)
 
 DataContractGate uses two CORS layers with different scopes:
 
@@ -119,7 +119,7 @@ Allowed headers: `Authorization, Content-Type, Accept, x-api-key`.
 
 **Public surface** (`/health`, `/metrics`, `/openapi.json`,
 `/public-contracts`, `/catalog`, `/published/*`,
-`POST /public/playground/validate`): wildcard `*` — these routes
+`POST /public/playground/validate`): wildcard `*`: these routes
 expose no tenant data and are safe to embed from any origin. The
 unauthenticated read routes `/published/*`, `/public-contracts` (the curated
 catalog) and `/catalog` (org publications with public visibility; `[]` on the
@@ -138,7 +138,7 @@ stays on the authenticated surface.
 | `https://app.datacontractgate.com` | Single origin allowed. |
 | `https://app.example.com,https://staging.example.com` | Multiple origins, comma-separated. |
 
-Set in production via Fly secrets — **do not commit the value to source control**.
+Set in production via Fly secrets; **do not commit the value to source control**.
 Prod carries three origins per RFC-096 (one backend, two front doors):
 DataContractGate's dashboard, and AISchemaGate's marketing + docs sites.
 
@@ -168,19 +168,19 @@ Four defenses now sit in front of `/auth/signup`:
 > the captcha caused a six-day signup outage (2026-08-07 → 08-13). See
 > "Removed defenses" below before re-adding anything here.
 
-1. **Honeypot field** — an `hp_field` input, hidden via CSS and skipped by
+1. **Honeypot field**: an `hp_field` input, hidden via CSS and skipped by
    `tabIndex={-1}`/`autoComplete="off"`/`aria-hidden`, sits in the signup form.
    Real users never fill it; scripts that blindly fill every field do. If it's
    non-empty on submit, the client pretends signup succeeded without calling
-   Supabase — no error is shown, so the bot gets no signal to adapt to.
+   Supabase; no error is shown, so the bot gets no signal to adapt to.
 
    The field name is deliberately meaningless. It was originally `website`,
-   which is exactly what password managers and browser autofill populate — a
+   which is exactly what password managers and browser autofill populate: a
    genuine user whose manager filled it would see "Check your email" and never
    receive one, with nothing logged anywhere. **Do not rename it to anything
    semantic** (`website`, `url`, `company`, `phone`).
 
-2. **Email confirmation** — an account is unusable until the link in the
+2. **Email confirmation**: an account is unusable until the link in the
    confirmation email is clicked, so an unconfirmed row grants no access.
    Migration 053 also delays org provisioning until `email_confirmed_at` is
    set (GitHub OAuth still provisions on insert because the email is already
@@ -190,7 +190,7 @@ Four defenses now sit in front of `/auth/signup`:
 
 3. **Cloudflare Turnstile, verified by Supabase Auth (2026-09-29).** Bots were
    calling Supabase's signup API directly (≈380 signups Jul–Sep, zero logins,
-   many `vtext.com`/ISP addresses — confirmation-email bombing), which skips
+   many `vtext.com`/ISP addresses, confirmation-email bombing), which skips
    any form-level check. So the check now lives in Supabase: **Auth → Bot and
    Abuse Protection → CAPTCHA (Turnstile)**. Once on, Supabase rejects
    `signUp`, `signInWithPassword` and `resetPasswordForEmail` without a valid
@@ -203,7 +203,7 @@ Four defenses now sit in front of `/auth/signup`:
    | Turnstile secret key | Supabase → Auth → Bot and Abuse Protection | Turnstile **secret** key |
    | Turnstile hostnames | Cloudflare → Turnstile → widget | `app.datacontractgate.com`, preview domains, `localhost` |
 
-   **Rollout order — do not reverse it:**
+   **Rollout order: do not reverse it:**
    1. Create the Turnstile widget in Cloudflare.
    2. Set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` in Vercel and redeploy. With
       Supabase CAPTCHA still off, the token is sent and ignored; confirm the
@@ -218,7 +218,7 @@ Four defenses now sit in front of `/auth/signup`:
    no widget, forms work exactly as before); `scripts/check-required-env.mjs`
    fails a production build if the key is missing or is a Cloudflare test key
    (`1x0000…`/`2x0000…`/`3x0000…`). The old app-side
-   `/api/auth/verify-turnstile` route was removed — bots bypassed it.
+   `/api/auth/verify-turnstile` route was removed; bots bypassed it.
    `TURNSTILE_SECRET_KEY` is no longer read by the dashboard; the secret belongs
    in Supabase only.
 
@@ -295,7 +295,7 @@ browser or has expired"). Other failures land on
   `/api/auth/*` and `/auth/callback` at 10 per 5 minutes per IP via an
   in-memory bucket. Per-instance memory means it was never a real ceiling for a
   distributed bot, while `/auth/callback` is the email-confirmation hop and
-  carrier/office NAT puts many users on one IP — real availability risk for
+  carrier/office NAT puts many users on one IP: real availability risk for
   negligible protection. Supabase applies its own server-side rate limits to
   auth endpoints; tune them there (Auth → Rate Limits) if bots return.
 
@@ -315,12 +315,12 @@ AuthGate. The home page and the other AuthGate previews label their
 illustrations as a demo sample, and their own Sign up link carries the same
 `next`.
 
-## Summary — resolution order
+## Summary: resolution order
 
-1. **DB-backed API key** (`x-api-key`) — org from the key row (authoritative).
-2. **Bearer JWT** (`Authorization: Bearer`) — org from the Supabase user's
+1. **DB-backed API key** (`x-api-key`): org from the key row (authoritative).
+2. **Bearer JWT** (`Authorization: Bearer`): org from the Supabase user's
    primary org membership (authoritative).
-3. **Dev mode** (`CONTRACTGATE_DEV_NO_AUTH=1`, local only) — no auth; `x-org-id`
+3. **Dev mode** (`CONTRACTGATE_DEV_NO_AUTH=1`, local only): no auth; `x-org-id`
    header trusted for org context. Never enabled in production.
 
 ## Account self-service (2026-10-14)

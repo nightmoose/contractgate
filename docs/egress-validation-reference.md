@@ -13,7 +13,7 @@ POST /egress/{contract_id}
 ```
 
 - **Auth**: requires `x-api-key` header (same as ingest).
-- **Path**: `{contract_id}` — UUID of the contract.
+- **Path**: `{contract_id}`: UUID of the contract.
   Accepts an optional `@version` suffix: `/egress/{uuid}@1.2.3`.
 - **Version header**: `X-Contract-Version: 1.2.3` (takes precedence over
   the path suffix when both are supplied).
@@ -24,7 +24,7 @@ POST /egress/{contract_id}
 
 ### Request body
 
-Same shape as the ingest endpoint — a single JSON object or a JSON array of
+Same shape as the ingest endpoint: a single JSON object or a JSON array of
 up to 1 000 objects.
 
 ```json
@@ -41,8 +41,8 @@ up to 1 000 objects.
 | `disposition` | string  | `block` | How to handle failing records. |
 | `dry_run`     | boolean | `false` | Validate without writing to the database. |
 | `on_fail`     | string  | `quarantine` | `drop` counts a failure and stores nothing. Quarantine stays the default, including for AISchemaGate. See [Drop mode](drop-mode-reference.md). |
-| `batch_id`    | string  | — | Optional run id stored on egress quarantine rows. Alias of `run_id`. Header `X-Batch-Id` is preferred. See [Per-run quarantine](quarantine-batch-reference.md). |
-| `run_id`      | string  | — | Alias of `batch_id`. |
+| `batch_id`    | string  | - | Optional run id stored on egress quarantine rows. Alias of `run_id`. Header `X-Batch-Id` is preferred. See [Per-run quarantine](quarantine-batch-reference.md). |
+| `run_id`      | string  | - | Alias of `batch_id`. |
 
 ---
 
@@ -54,16 +54,16 @@ up to 1 000 objects.
 | `fail`  | Any failing record rejects the **entire** response. Atomic mode. | 200 (all pass) / 422 (any fail) |
 | `tag`   | All records pass through; failures are flagged in per-record `outcomes`. | 200 (all pass) / 207 (some tagged) |
 
-The default disposition is **`block`** — graceful degradation: one bad row
+The default disposition is **`block`**: graceful degradation. One bad row
 does not block the rest.
 
 ---
 
 ## Usage rules
 
-**Infer from known-good samples only.** When creating an egress contract, collect the last payloads you are willing to stand behind — not the output the broken process emitted this morning. If you infer from the fouled stream, the contract records the break rather than catching it.
+**Infer from known-good samples only.** When creating an egress contract, collect the last payloads you are willing to stand behind, not the output the broken process emitted this morning. If you infer from the fouled stream, the contract records the break rather than catching it.
 
-**Forward `payload` only.** After calling `POST /egress/{contract_id}`, send `response.payload` downstream and nothing else. Never forward the original request body after a `block` or `fail` response — the records the gateway excluded are the ones that violated the contract.
+**Forward `payload` only.** After calling `POST /egress/{contract_id}`, send `response.payload` downstream and nothing else. Never forward the original request body after a `block` or `fail` response: the records the gateway excluded are the ones that violated the contract.
 
 ---
 
@@ -120,7 +120,7 @@ does not block the rest.
 |--------|---------|
 | 200    | All records passed validation. |
 | 207    | block or tag mode with a mix of pass and fail. |
-| 422    | fail mode — any record failed; or all records failed in any mode. |
+| 422    | fail mode: any record failed; or all records failed in any mode. |
 | 400    | Malformed request (bad UUID, empty batch, batch > 1 000). |
 | 404    | Contract not found, or pinned version not found. |
 | 409    | Contract has no stable version (and no version was pinned). |
@@ -232,6 +232,6 @@ result.outcomes.filter(o => o.action === "tagged").forEach(o => {
 
 ## Related
 
-- [RFC-029](rfcs/029-egress-validation.md) — design rationale and acceptance criteria.
-- [RFC-030](rfcs/030-egress-pii-guard.md) — egress PII leakage transforms (future).
-- [RFC-031](rfcs/031-provider-scorecard.md) — per-provider data-quality scorecard using `direction` data (future).
+- [RFC-029](rfcs/029-egress-validation.md): design rationale and acceptance criteria.
+- [RFC-030](rfcs/030-egress-pii-guard.md): egress PII leakage transforms (future).
+- [RFC-031](rfcs/031-provider-scorecard.md): per-provider data-quality scorecard using `direction` data (future).

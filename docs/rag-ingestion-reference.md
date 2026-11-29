@@ -1,14 +1,14 @@
 # RAG / LLM Ingestion Reference (RFC-077)
 
 DataContractGate gates documents **before** they reach your RAG or fine-tuning
-pipeline — before chunking, before embedding, before they land in a vector
+pipeline: before chunking, before embedding, before they land in a vector
 store or training set. It enforces the *structured envelope* around each
 record: provenance, freshness, an explicit PII-redaction attestation, and a
 source allowlist.
 
 ## What DataContractGate does / does not do
 
-This boundary is the whole point — keep it sharp:
+This boundary is the whole point; keep it sharp:
 
 **Does (the gate):**
 
@@ -21,7 +21,7 @@ This boundary is the whole point — keep it sharp:
 
 **Does not (stays in your pipeline):**
 
-- Parse PDFs/HTML/Confluence — records arrive as already-extracted JSON.
+- Parse PDFs/HTML/Confluence: records arrive as already-extracted JSON.
 - Chunk text or choose a chunking strategy.
 - Compute embeddings or know which embedding model you use.
 - Score content for toxicity, readability, or "semantic coherence."
@@ -47,7 +47,7 @@ A RAG record is your payload plus a `_cg` envelope object:
 }
 ```
 
-The envelope is declared in the contract as a **nested `object` entity** — not
+The envelope is declared in the contract as a **nested `object` entity**, not
 as flat dotted field names. Ontology validation descends into the object by
 key; quality rules (freshness, uniqueness) address the same fields by
 dot-notation path.
@@ -82,10 +82,10 @@ The `enum: [true]` on `pii_redacted` is the attestation gate: a record with
 
 Runnable, and exercised by `src/rag_contract_tests.rs`:
 
-- [`examples/contracts/rag/rag_corpus_ingest.yaml`](../examples/contracts/rag/rag_corpus_ingest.yaml)
-  — RAG corpus documents.
-- [`examples/contracts/rag/fine_tuning_corpus.yaml`](../examples/contracts/rag/fine_tuning_corpus.yaml)
-  — prompt/completion pairs with a `license_ok` attestation.
+- [`examples/contracts/rag/rag_corpus_ingest.yaml`](../examples/contracts/rag/rag_corpus_ingest.yaml):
+  RAG corpus documents.
+- [`examples/contracts/rag/fine_tuning_corpus.yaml`](../examples/contracts/rag/fine_tuning_corpus.yaml):
+  prompt/completion pairs with a `license_ok` attestation.
 
 ## Wiring it into a pipeline
 
@@ -111,4 +111,4 @@ poisoning the vector store. See the
 does not currently police undeclared keys *inside* `_cg`. Required-field and
 `enum` attestations inside the envelope are still enforced. Strict
 nested-envelope rejection is a possible future engine change (tracked in
-RFC-077's open questions), not a current guarantee — don't rely on it.
+RFC-077's open questions), not a current guarantee; don't rely on it.
