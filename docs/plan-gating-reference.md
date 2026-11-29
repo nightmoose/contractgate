@@ -1,4 +1,4 @@
-# Plan Gating — Reference
+# Plan Gating Reference
 
 **RFC:** 045  
 **Status:** Accepted  
@@ -9,7 +9,7 @@
 ## Overview
 
 DataContractGate has three billing tiers with a tiered feature set. Plan gating is
-enforced in the dashboard UI by the `<PlanGate>` component — users below the
+enforced in the dashboard UI by the `<PlanGate>` component: users below the
 required tier see an upsell card instead of the gated feature. Backend
 enforcement of per-tier event quotas and audit retention is separate (handled
 at the API/DB layer; not covered here).
@@ -45,11 +45,11 @@ gating.
 
 - Ingest API
 - Playground (test without saving)
-- Contracts CRUD — up to **3 contracts**, **3 versions each**
-- Audit log — 7-day retention window (backend-enforced)
+- Contracts CRUD: up to **3 contracts**, **3 versions each**
+- Audit log: 7-day retention window (backend-enforced)
 - Live stream demo
-- Open data catalog — browse and fork
-- Import from ref — snapshot mode only
+- Open data catalog: browse and fork
+- Import from ref: snapshot mode only
 - API key management
 
 ### Growth+ (`minTier="growth"`)
@@ -65,7 +65,7 @@ gating.
 - Provider Scorecard page
 - Scaffold page (brownfield scaffolder + PII detection)
 - Egress Validator (Catalog page)
-- Import from ref — subscribe mode
+- Import from ref: subscribe mode
 - Batch ingest (backend limit; UI surfaced in docs)
 - Multi-tenancy, PII transform rules (backend)
 - Team invites and roles
@@ -82,7 +82,7 @@ gating.
   it too: `POST /contracts/{id}/kafka-ingress/enable`,
   `POST /contracts/{id}/kinesis-ingress/enable` and
   `POST /contracts/{id}/kinesis-ingress/rotate-credentials` return **403**
-  (`Forbidden: Kafka/Kinesis streaming ingress requires the Enterprise plan …`)
+  (`Forbidden: Kafka/Kinesis streaming ingress requires the Enterprise plan ...`)
   below Enterprise (`plan::require_streaming_plan`). Read (`GET`) and disable
   (`DELETE …/disable`) stay open on every plan so an org can turn existing
   config off. Self-host with auth off (no org) is not plan-checked.
@@ -139,12 +139,12 @@ or exceeds `required` in the tier order.
 ```tsx
 import PlanGate from "@/components/PlanGate";
 
-// Tab/section-level gate — shows a compact lock card:
+// Tab/section-level gate: shows a compact lock card:
 <PlanGate minTier="growth" feature="Visual Builder">
   <VisualBuilder />
 </PlanGate>
 
-// Full-page gate — shows an illustrated preview with upgrade CTA:
+// Full-page gate: shows an illustrated preview with upgrade CTA:
 <PlanGate minTier="growth" feature="Scorecard" previewKey="scorecard">
   <ScorecardContent />
 </PlanGate>
@@ -224,5 +224,5 @@ Or use the Supabase Table Editor on the `organizations` table.
 
 ## Related
 
-- [RFC-045](rfcs/045-plan-gating.md) — design rationale and acceptance criteria.
-- [Pricing page](https://app.datacontractgate.com/pricing) — full feature comparison.
+- [RFC-045](rfcs/045-plan-gating.md): design rationale and acceptance criteria.
+- [Pricing page](https://app.datacontractgate.com/pricing): full feature comparison.

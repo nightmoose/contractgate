@@ -39,17 +39,17 @@ Official MCP Registry name: `io.github.nightmoose/contractgate`. The server is s
 
 ## Start here
 
-- [Integration playbook for coding agents](https://app.datacontractgate.com/llm-integration.md): Paste this into Claude, Cursor, or Codex when the job is to deploy. It infers a contract from real samples, writes the YAML, and wires the producer to POST /v1/ingest. Deploying needs an API key. Trying a sample does not — use the playground above.
-- [LLM output validation playbook](https://app.datacontractgate.com/llm-output-validation.md): Paste this when the job is to validate an LLM's JSON output (OpenAI / Anthropic / vLLM / Ollama / LangChain / CrewAI / MCP). Picks up where the integration playbook leaves off — same backend, different entry point.
-- [MCP server](https://app.datacontractgate.com/mcp-reference.md): Official stdio MCP package (`npx -y @nightmoose/contractgate-mcp-server`) — infer, dry-run, deploy, and list quarantine as typed tools.
+- [Integration playbook for coding agents](https://app.datacontractgate.com/llm-integration.md): Paste this into Claude, Cursor, or Codex when the job is to deploy. It infers a contract from real samples, writes the YAML, and wires the producer to POST /v1/ingest. Deploying needs an API key. Trying a sample does not: use the playground above.
+- [LLM output validation playbook](https://app.datacontractgate.com/llm-output-validation.md): Paste this when the job is to validate an LLM's JSON output (OpenAI / Anthropic / vLLM / Ollama / LangChain / CrewAI / MCP). Picks up where the integration playbook leaves off: same backend, different entry point.
+- [MCP server](https://app.datacontractgate.com/mcp-reference.md): Official stdio MCP package (`npx -y @nightmoose/contractgate-mcp-server`): infer, dry-run, deploy, and list quarantine as typed tools.
 - [Full documentation bundle](https://app.datacontractgate.com/llms-full.txt): One-shot ingestion for large-context agents. It leads with the anonymous playground, then the deploy playbook and the reference docs below. Skip the per-link round-trips.
 
 ## Reference
 
-- [POST /v1/ingest/{contract_id}](https://github.com/nightmoose/contractgate/blob/main/docs/v1-ingest-reference.md): Universal HTTP ingest — JSON arrays or NDJSON, idempotency keys, atomic batches, version pinning, dry runs.
+- [POST /v1/ingest/{contract_id}](https://github.com/nightmoose/contractgate/blob/main/docs/v1-ingest-reference.md): Universal HTTP ingest: JSON arrays or NDJSON, idempotency keys, atomic batches, version pinning, dry runs.
 - [Zapier](https://github.com/nightmoose/contractgate/blob/main/docs/zapier.md): Validate Record action. The record a Zap just pulled is posted to `/v1/ingest/{contract_id}`. A failure is quarantined and the Zap stops. A pass continues with the returned payload. Source: `zapier/`. Public Beta since 14 October 2026: https://zapier.com/apps/datacontractgate/integrations.
-- [POST /egress/{contract_id}](https://github.com/nightmoose/contractgate/blob/main/docs/egress-validation-reference.md): Outbound payload validation — same engine as ingest, returns only the conforming payload so the caller can forward it safely.
-- [LLMGate SDK reference](https://app.datacontractgate.com/llm-sdk-reference.md): Python and TypeScript `LLMGate` — constructor options, `completion` / `message` / `validate_only`, auto-repair, `mask_prompt`. Contract name or UUID.
+- [POST /egress/{contract_id}](https://github.com/nightmoose/contractgate/blob/main/docs/egress-validation-reference.md): Outbound payload validation: same engine as ingest, returns only the conforming payload so the caller can forward it safely.
+- [LLMGate SDK reference](https://app.datacontractgate.com/llm-sdk-reference.md): Python and TypeScript `LLMGate`: constructor options, `completion` / `message` / `validate_only`, auto-repair, `mask_prompt`. Contract name or UUID.
 - [Vercel AI SDK](https://github.com/nightmoose/contractgate/blob/main/docs/integrations/vercel-ai-sdk.md): `@nightmoose/aischemagate` `aischemagateGuardrail` (`wrapGenerate`) and `validateStructuredOutput` for structured output.
 - [OpenAI, Anthropic, Pydantic, Instructor](https://github.com/nightmoose/contractgate/blob/main/docs/integrations/openai-anthropic-structured-output.md): AISchemaGate on structured outputs and Instructor.
 - [Gate an agent's tools](https://github.com/nightmoose/contractgate/blob/main/docs/integrations/gate-agent-tools.md): check an agent's tool arguments and tool results against a contract, `contractgate synth --invalid` negative tests, and what the gate does not do.
@@ -57,25 +57,25 @@ Official MCP Registry name: `io.github.nightmoose/contractgate`. The server is s
 - [Webhook quarantine recipe](https://github.com/nightmoose/contractgate/blob/main/examples/recipes/webhook_quarantine_firewall.py): DataContractGate receiver that forwards only the masked ingest payload.
 - [Dagster and Prefect guardrail](https://github.com/nightmoose/contractgate/blob/main/examples/recipes/pipeline_guardrail.py): Gate batch rows before a warehouse load.
 - [Quarantine replay recipe](https://github.com/nightmoose/contractgate/blob/main/examples/recipes/quarantine_replay.py): Inspect `GET /quarantine` and replay with `POST /contracts/{id}/quarantine/replay`.
-- [Contract deploy](https://github.com/nightmoose/contractgate/blob/main/docs/deploy-contract-reference.md): POST /contracts/deploy and the `contractgate deploy-contract` CLI — atomic promotion to stable, prior-version deprecation.
+- [Contract deploy](https://github.com/nightmoose/contractgate/blob/main/docs/deploy-contract-reference.md): POST /contracts/deploy and the `contractgate deploy-contract` CLI: atomic promotion to stable, prior-version deprecation.
 - [CSV and URL inference](https://github.com/nightmoose/contractgate/blob/main/docs/csv-inference-reference.md): Generate a draft contract from a CSV file or a public data URL.
 - [Quarantine and replay](https://github.com/nightmoose/contractgate/blob/main/docs/quarantine-replay-reference.md): Review rejected events and replay them against a corrected contract version.
 - [Readiness Review](https://github.com/nightmoose/contractgate/blob/main/docs/readiness-review-reference.md): `contractgate review` infers a draft contract from a CSV and writes a branded report of rejected rows, with PII masked.
 - [Batch: Snowflake and Databricks](https://github.com/nightmoose/contractgate/blob/main/docs/batch-snowflake-databricks-reference.md): Generate dbt tests (`schema.yml` plus singular SQL) and a `check-table` violation query from a contract, for Postgres, DuckDB, Snowflake, or Databricks.
 - [DataContractGate and dbt contracts](https://github.com/nightmoose/contractgate/blob/main/docs/datacontractgate-and-dbt-contracts.md): Two-way converter between dbt model contracts (`schema.yml`) and DataContractGate contracts, plus a PR check for drift. Separate from the RFC-119 dbt *test* export.
 - [Per-run quarantine](https://github.com/nightmoose/contractgate/blob/main/docs/quarantine-batch-reference.md): Optional `X-Batch-Id` (alias `run_id`) on `POST /v1/ingest/{contract_id}` and `POST /egress/{contract_id}`. `GET /quarantine/summary?contract_id=&batch_id=` counts that run. dbt sends `invocation_id`. Airflow sends `run_id`. Fail the task when `pending` is above zero.
-- [Where to enforce contracts](https://github.com/nightmoose/contractgate/blob/main/docs/architecture/where-to-enforce-contracts.md): Trust but verify at every boundary — ingest, mid-stream, egress, AISchemaGate; Airflow/dbt quarantine-check examples.
+- [Where to enforce contracts](https://github.com/nightmoose/contractgate/blob/main/docs/architecture/where-to-enforce-contracts.md): Trust but verify at every boundary: ingest, mid-stream, egress, AISchemaGate; Airflow/dbt quarantine-check examples.
 - [Contract families](https://github.com/nightmoose/contractgate/blob/main/docs/contract-families-reference.md): Relate contracts for the same data as it moves ingest → between stages → egress. Each link records `derived_from` and the boundary. `POST /public-contract-families/{id}/fork` copies a public chain into the caller's org in one transaction. The Free contract cap applies to the whole copy.
 - [Drop mode](https://github.com/nightmoose/contractgate/blob/main/docs/drop-mode-reference.md): Count a failing record and store nothing. Quarantine stays the default. The safety cap is watch-only until enforcement is enabled.
-- [PII masking](https://github.com/nightmoose/contractgate/blob/main/docs/pii-masking-reference.md): Declarative `transform:` rules — mask or hash string fields after validation, before storage.
+- [PII masking](https://github.com/nightmoose/contractgate/blob/main/docs/pii-masking-reference.md): Declarative `transform:` rules: mask or hash string fields after validation, before storage.
 - [OpenAPI spec](https://api.datacontractgate.com/openapi.json): Machine-readable route inventory for the whole gateway.
 
 ## Contract catalog
 
-Ready-to-use data contracts for common client exports. Pick a source, fork the contract, validate the client's file the same day. Machine-readable list: `GET https://api.datacontractgate.com/public-contracts`. Full listing: https://app.datacontractgate.com/catalog.md — directory: https://app.datacontractgate.com/catalog. `GET https://api.datacontractgate.com/catalog` is org publications and returns `[]` on the hosted API.
+Ready-to-use data contracts for common client exports. Pick a source, fork the contract, validate the client's file the same day. Machine-readable list: `GET https://api.datacontractgate.com/public-contracts`. Full listing: https://app.datacontractgate.com/catalog.md; directory: https://app.datacontractgate.com/catalog. `GET https://api.datacontractgate.com/catalog` is org publications and returns `[]` on the hosted API.
 
 - [Stripe Charges](https://app.datacontractgate.com/catalog/stripe-charges): Validate a client's Stripe charges export before it hits your warehouse.
-- [Stripe charges pipeline](https://app.datacontractgate.com/catalog/families/stripe-charges-pipeline): One family, four contracts — raw ingest, cleaned stage, daily revenue mart, partner payout egress. Fork the whole chain with `POST /public-contract-families/stripe-charges-pipeline/fork`. Not affiliated with Stripe.
+- [Stripe charges pipeline](https://app.datacontractgate.com/catalog/families/stripe-charges-pipeline): One family, four contracts: raw ingest, cleaned stage, daily revenue mart, partner payout egress. Fork the whole chain with `POST /public-contract-families/stripe-charges-pipeline/fork`. Not affiliated with Stripe.
 - [Shopify orders pipeline](https://app.datacontractgate.com/catalog/families/shopify-orders-pipeline): Raw orders CSV, typed order, warehouse fulfillment notice. Not affiliated with Shopify.
 - [GA4 events pipeline](https://app.datacontractgate.com/catalog/families/ga4-events-pipeline): Raw BigQuery event, cleaned event, audience export. Not affiliated with Google.
 - [Stripe Customers](https://app.datacontractgate.com/catalog/stripe-customers): Validate a client's Stripe customer export before syncing it.
@@ -92,4 +92,4 @@ Ready-to-use data contracts for common client exports. Pick a source, fork the c
 
 ## Optional
 
-- [Self-hosted quickstart](https://github.com/nightmoose/contractgate#try-it-in-10-minutes-self-hosted-free): `make demo` runs the real gateway locally — no account, no API key. Same contract format and same endpoints as cloud.
+- [Self-hosted quickstart](https://github.com/nightmoose/contractgate#try-it-in-10-minutes-self-hosted-free): `make demo` runs the real gateway locally, no account, no API key. Same contract format and same endpoints as cloud.

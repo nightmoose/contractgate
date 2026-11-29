@@ -1,4 +1,4 @@
-# Email Sending Setup — AWS SES (datacontractgate.com)
+# Email Sending Setup: AWS SES (datacontractgate.com)
 
 **Goal:** send the early-access notification mail from the dashboard
 (`/api/early-access`) via **Amazon SES v2**, authenticated as the
@@ -12,7 +12,7 @@ Region: **`us-east-1`** (set via `AWS_REGION`, defaults to `us-east-1`).
 In the SES console (us-east-1) → **Identities → Create identity → Domain** and
 enter `datacontractgate.com`. Enable **Easy DKIM** (2048-bit).
 
-### DKIM — 3 CNAME records
+### DKIM: 3 CNAME records
 
 SES generates three selector tokens. Add all three at your DNS host for
 `datacontractgate.com`:
@@ -44,12 +44,12 @@ Add the two records SES shows:
 
 | Type | Host / Name | Value |
 |---|---|---|
-| `TXT` | `@` (root — `datacontractgate.com`) | `v=spf1 include:amazonses.com ~all` |
+| `TXT` | `@` (root, `datacontractgate.com`) | `v=spf1 include:amazonses.com ~all` |
 | `TXT` | `_dmarc` (`_dmarc.datacontractgate.com`) | `v=DMARC1; p=none; rua=mailto:dmarc@datacontractgate.com` |
 
 > `p=none` = monitor only while alignment beds in. Tighten to `p=quarantine`
 > after a week of clean `rua` reports. **Do not touch the MX records** used for
-> inbound mail — the `mail.` MX above is a separate subdomain only for SES
+> inbound mail; the `mail.` MX above is a separate subdomain only for SES
 > bounces.
 
 ## 2. Leave the sandbox (production access)
@@ -70,7 +70,7 @@ Until production access is granted, verify the recipient address
 (`EARLY_ACCESS_NOTIFY_TO`) as a separate email identity so the form works in the
 sandbox.
 
-## 3. IAM — least-privilege sending policy
+## 3. IAM: least-privilege sending policy
 
 Create an IAM user (programmatic access) whose only permission is to send from
 this one identity. Attach:
@@ -100,15 +100,15 @@ Preview if you want the form live there):
 
 | Name | Value | Notes |
 |---|---|---|
-| `AWS_REGION` | `us-east-1` | Optional — defaults to `us-east-1` in code. |
+| `AWS_REGION` | `us-east-1` | Optional; defaults to `us-east-1` in code. |
 | `AWS_ACCESS_KEY_ID` | `AKIA…` | From the least-privilege IAM user above. |
-| `AWS_SECRET_ACCESS_KEY` | `…` | Server secret — never expose client-side. |
-| `AWS_SESSION_TOKEN` | `…` | Optional — only when using temporary STS credentials; signed as `X-Amz-Security-Token`. |
-| `EARLY_ACCESS_NOTIFY_TO` | `early-access@datacontractgate.com` | Internal inbox that receives requests. If unset, the route returns a 500 and logs — it never crashes. |
+| `AWS_SECRET_ACCESS_KEY` | `…` | Server secret: never expose client-side. |
+| `AWS_SESSION_TOKEN` | `…` | Optional: only when using temporary STS credentials; signed as `X-Amz-Security-Token`. |
+| `EARLY_ACCESS_NOTIFY_TO` | `early-access@datacontractgate.com` | Internal inbox that receives requests. If unset, the route returns a 500 and logs; it never crashes. |
 
 The route calls the SES v2 `SendEmail` HTTP API directly, signing each request
 with AWS Signature Version 4 (a small `node:crypto` signer in
-`dashboard/lib/aws-sigv4.ts`) — no AWS SDK dependency. Credentials are read from
+`dashboard/lib/aws-sigv4.ts`); no AWS SDK dependency. Credentials are read from
 the env vars above at request time; the code never hardcodes them.
 
 ## 5. Verify

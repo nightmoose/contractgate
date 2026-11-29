@@ -1,4 +1,4 @@
-# DataContractGate — Security Overview
+# DataContractGate: Security Overview
 
 **Last updated:** 2026-11-10
 **Audience:** prospective customers (security questionnaires), design partners, acquirer diligence.
@@ -61,7 +61,7 @@ access, by **row-level security**.
 
 - **By-ID routes** (`GET/PATCH/DELETE /contracts/{id}/…`, version routes) are
   org-scoped in the app layer (RFC-047). A caller whose org does not own the
-  target gets **404** (never 403 — UUID existence is not revealed). No resolvable
+  target gets **404** (never 403; UUID existence is not revealed). No resolvable
   org on a prod deployment → **401**.
 - **Hot-path routes** (`/ingest`, `/v1/ingest`, `/egress`) are additionally bounded
   by the key's **`allowed_contract_ids`** list, enforced on every hot path
@@ -82,7 +82,7 @@ isolation tests above remain active and authoritative in the meantime.
 
 ---
 
-## 4. Data protection — PII
+## 4. Data protection: PII
 
 Two-sided PII guarantee using one transform engine (`src/transform.rs`) and a
 per-contract `pii_salt`. Detail: [`docs/pii-masking-reference.md`](./pii-masking-reference.md).
@@ -121,14 +121,14 @@ per-contract `pii_salt`. Detail: [`docs/pii-masking-reference.md`](./pii-masking
   and pinned `search_path` on eight trigger functions.
 - **Residual advisor items are intentional or a console toggle** (re-checked
   2026-07-14, zero ERRORs):
-  - `get_my_org_ids()` remains executable by `authenticated` **by design** — org
+  - `get_my_org_ids()` remains executable by `authenticated` **by design**: org
     RLS policies depend on it. Revoking it would break tenancy.
   - `early_access` public-waitlist INSERT policy is intentional.
   - Service-role-only tables (`idempotency_keys`, `public_contracts`,
     `stripe_processed_events`, `stripe_failed_events`, and the migration 050
     family tables `contract_families`, `contract_family_links`,
     `public_contract_families`, `public_contract_family_links`) have RLS enabled
-    with no anon/authenticated policy — deny-by-default is the intended posture
+    with no anon/authenticated policy; deny-by-default is the intended posture
     (documented via `COMMENT ON TABLE`). The gateway reads them with a role that
     bypasses RLS.
   - Auth "leaked password protection" (HaveIBeenPwned check) is a paid-plan Auth
@@ -155,7 +155,7 @@ From [`SECURITY.md`](../SECURITY.md):
 - **Classes:** contracts/versions, audit log, quarantined events, API-key hashes
   (never raw keys), Stripe event-idempotency records.
 - **Retention:** idempotency keys expire via TTL sweep. Audit and quarantine data
-  are operator-controlled today — **no automated blanket TTL/purge job exists
+  are operator-controlled today; **no automated blanket TTL/purge job exists
   yet**. A documented retention policy is a recommended pre-enterprise-sale item
   (product owner).
 

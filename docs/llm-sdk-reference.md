@@ -1,4 +1,4 @@
-# LLM SDK Reference — `LLMGate`
+# LLM SDK Reference: `LLMGate`
 
 `LLMGate` is a thin wrapper over the shipped `POST /egress/{contract_id}`
 endpoint for validating LLM structured output. It extracts the JSON object
@@ -54,8 +54,8 @@ from contractgate.llm import LLMGate
 from openai import OpenAI
 
 gate = LLMGate(
-    api_key="cg_live_...",            # required — same key as the dashboard
-    contract_id="extract_invoice_v1", # required — contract name or UUID
+    api_key="cg_live_...",            # required: same key as the dashboard
+    contract_id="extract_invoice_v1", # required: contract name or UUID
     llm=OpenAI(),                     # needed for completion()/message(); optional for validate_only()
     base_url="https://api.datacontractgate.com",  # default
     version=None,                     # pin to a specific contract version
@@ -78,7 +78,7 @@ import OpenAI from 'openai';
 
 const gate = new LLMGate({
   apiKey: 'cg_live_...',           // required
-  contractId: 'extract_invoice_v1',// required — contract name or UUID
+  contractId: 'extract_invoice_v1',// required: contract name or UUID
   llm: new OpenAI(),               // needed for completion()/message(); optional for validateOnly()
   baseUrl: 'https://api.datacontractgate.com',  // default
   version: undefined,
@@ -94,7 +94,7 @@ split) because the TS `Client` is itself async-only.
 
 ## Methods
 
-### `completion` — OpenAI protocol
+### `completion`: OpenAI protocol
 
 Calls `llm.chat.completions.create({...})` under the hood. Works for
 OpenAI, vLLM, and Ollama OpenAI-compat endpoints.
@@ -119,7 +119,7 @@ const result = await gate.completion({
 });
 ```
 
-### `message` — Anthropic protocol
+### `message`: Anthropic protocol
 
 Calls `llm.messages.create({...})` under the hood. Caller supplies
 `max_tokens` (default 1024).
@@ -144,7 +144,7 @@ const result = await gate.message({
 });
 ```
 
-### `validate_only` / `validateOnly` — bring your own response
+### `validate_only` / `validateOnly`: bring your own response
 
 Escape hatch for callers who already have the provider response (e.g. a
 LangChain / CrewAI chain output, or an MCP agent tool-call result).
@@ -160,7 +160,7 @@ const chainOutput = await chain.invoke({ input: '...' });
 const result = await gate.validateOnly(chainOutput, { dryRun: false });
 ```
 
-### `mask_prompt` / `maskPrompt` — RFC-004 prompt-side masking
+### `mask_prompt` / `maskPrompt`: RFC-004 prompt-side masking
 
 Returns the RFC-004-transformed form of a prompt dict. One-line
 convenience over `client.ingest(dry_run=True)`. Format your prompt
@@ -182,19 +182,19 @@ const clean = await gate.maskPrompt(
 );
 ```
 
-## Return shape — `LLMGateResult`
+## Return shape: `LLMGateResult`
 
 | Field | Python | TypeScript | Meaning |
 |---|---|---|---|
 | success flag | `ok: bool` | `ok: boolean` | `True` iff egress returned `failed == 0`. |
-| sanitized payload | `payload: dict` | `payload: Record<string, unknown>` | The egress-sanitized object. **Forward this** downstream — never `raw_response`. |
+| sanitized payload | `payload: dict` | `payload: Record<string, unknown>` | The egress-sanitized object. **Forward this** downstream; never `raw_response`. |
 | violations | `violations: list[Violation]` | `violations: Violation[]` | Empty on success; otherwise the gateway's per-field violations. |
 | attempts | `attempts: int` | `attempts: number` | 1 on happy path; up to `max_retries + 1` under `auto_repair`. |
 | raw response | `raw_response: Any` | `rawResponse: unknown` | The final provider response object. For debugging only. |
 | repair hints | `repair_hints: list[str]` | `repairHints: string[]` | Hints the SDK appended during auto-repair. Empty on first-try pass. |
 
 **Never** forward `raw_response.content` to a downstream system after a
-`block` or `fail` disposition — the sanitized `payload` is the only safe
+`block` or `fail` disposition: the sanitized `payload` is the only safe
 object. See `docs/egress-validation-reference.md`.
 
 ## Auto-repair
@@ -242,7 +242,7 @@ const gate = new LLMGate({
 
 **Exhausted budget**: `result.ok == False` and `result.attempts ==
 max_retries + 1`. Do not forward `result.payload` to production
-downstream systems in this case — surface to the human / log the
+downstream systems in this case; surface to the human / log the
 failure.
 
 ## Response-shape extraction (`extract_json`)
@@ -326,18 +326,18 @@ your other `contractgate` HTTP errors.
 
 ## See also
 
-- [RFC-094](rfcs/094-sdk-llm-output-guard.md) — `LLMGate` design.
-- [RFC-095](rfcs/095-llm-agent-integration-docs-and-positioning.md) —
+- [RFC-094](rfcs/094-sdk-llm-output-guard.md): `LLMGate` design.
+- [RFC-095](rfcs/095-llm-agent-integration-docs-and-positioning.md):
   the LLM output validation playbook that uses this SDK.
-- [RFC-093](rfcs/093-egress-first-class.md) — egress as a first-class
+- [RFC-093](rfcs/093-egress-first-class.md): egress as a first-class
   door; the engine behind `LLMGate`.
-- [RFC-004](rfcs/004-pii-masking.md) — PII transforms applied on both
+- [RFC-004](rfcs/004-pii-masking.md): PII transforms applied on both
   ingest (for `mask_prompt`) and egress.
-- [egress-validation-reference.md](egress-validation-reference.md) —
+- [egress-validation-reference.md](egress-validation-reference.md):
   dispositions, audit writes, PII masking semantics.
-- [Vercel AI SDK](integrations/vercel-ai-sdk.md) — `aischemagateGuardrail`
+- [Vercel AI SDK](integrations/vercel-ai-sdk.md): `aischemagateGuardrail`
   and `validateStructuredOutput` for structured output.
-- [OpenAI, Anthropic, Pydantic, and Instructor](integrations/openai-anthropic-structured-output.md) —
+- [OpenAI, Anthropic, Pydantic, and Instructor](integrations/openai-anthropic-structured-output.md):
   semantic checks that JSON Schema accepts.
-- [LangGraph tool gate](integrations/langgraph-tool-gate.md) —
+- [LangGraph tool gate](integrations/langgraph-tool-gate.md):
   `compliance_mode: true` on tool arguments.

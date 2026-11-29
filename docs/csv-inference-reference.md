@@ -1,4 +1,4 @@
-# CSV Contract Inference — API Reference
+# CSV Contract Inference: API Reference
 
 **RFC:** 035  
 **Status:** Accepted  
@@ -11,7 +11,7 @@
 
 `POST /contracts/infer/csv` accepts a CSV document and returns a draft YAML
 contract describing its column types. The same shared inference engine powers
-the existing JSON inference endpoint — CSV values are coerced to JSON types
+the existing JSON inference endpoint: CSV values are coerced to JSON types
 first, then the engine runs identically.
 
 The first row of the CSV must be the header row. Up to 1 000 data rows are
@@ -73,7 +73,7 @@ consistency across those lines. The delimiter with the most consistently
 uniform column count wins. Tiebreak order: comma > tab > semicolon.
 
 If no candidate delimiter appears in the sniffed region the endpoint returns
-`400 Bad Request` — use the explicit `delimiter` field.
+`400 Bad Request`; use the explicit `delimiter` field.
 
 ---
 
@@ -113,7 +113,7 @@ A column is marked `required: false` if any row in the sample has an empty
 
 ## Examples
 
-### Minimal — comma-separated inline
+### Minimal: comma-separated inline
 
 ```bash
 curl -X POST https://your-instance/contracts/infer/csv \
@@ -159,7 +159,7 @@ curl -X POST https://your-instance/contracts/infer/csv \
 
 - **Header row required.** The first row is always treated as column names. A
   CSV with no header row produces columns named after the first data row's
-  values — use a proper header row.
+  values; use a proper header row.
 - **Duplicate column names** return `400 Bad Request`.
 - **All-null column.** If every value in a column is empty, the column is
   inferred as `type: string`, `required: false`, with no pattern constraint.
@@ -174,6 +174,6 @@ curl -X POST https://your-instance/contracts/infer/csv \
 
 ## Related
 
-- [url-inference-reference.md](url-inference-reference.md) — fetch a remote CSV or JSON endpoint and infer a contract.
-- [RFC-035](rfcs/035-csv-contract-inference.md) — design rationale.
-- [RFC-037](rfcs/037-api-source-contract-creation.md) — URL-based inference.
+- [url-inference-reference.md](url-inference-reference.md): fetch a remote CSV or JSON endpoint and infer a contract.
+- [RFC-035](rfcs/035-csv-contract-inference.md): design rationale.
+- [RFC-037](rfcs/037-api-source-contract-creation.md): URL-based inference.

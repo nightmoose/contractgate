@@ -4,7 +4,7 @@ Validate your first event against a contract using only `curl`.
 
 ---
 
-## Step 1 — Create a contract
+## Step 1: Create a contract
 
 ```bash
 export BASE=https://app.datacontractgate.com
@@ -27,14 +27,14 @@ export CONTRACT_ID=<paste id here>
 
 ---
 
-## Step 2 — Publish a stable version
+## Step 2: Publish a stable version
 
 **Recommended (CLI):** `deploy-contract` creates or promotes a version to
 `stable` atomically, deprecates any prior stable version, and rejects if
 pending quarantine events exist.
 
 ```bash
-cg deploy-contract contracts/user_events.yaml \
+contractgate deploy-contract contracts/user_events.yaml \
   --source demo \
   --deployed-by "$USER"
 ```
@@ -52,7 +52,7 @@ JSON output, and CI integration options.
 
 ---
 
-## Step 3 — Post a valid event
+## Step 3: Post a valid event
 
 ```bash
 curl -s -X POST "$BASE/v1/ingest/$CONTRACT_ID" \
@@ -73,7 +73,7 @@ Expected response:
 
 ---
 
-## Step 4 — Post an invalid event
+## Step 4: Post an invalid event
 
 ```bash
 curl -s -X POST "$BASE/v1/ingest/$CONTRACT_ID" \
@@ -86,12 +86,12 @@ curl -s -X POST "$BASE/v1/ingest/$CONTRACT_ID" \
 ```
 
 The missing `user_id` and invalid `event_type` will produce violation details.
-The event is automatically quarantined — the `quarantine_id` in the response
+The event is automatically quarantined; the `quarantine_id` in the response
 lets you replay it after fixing the data.
 
 ---
 
-## Step 5 — Send a batch as NDJSON
+## Step 5: Send a batch as NDJSON
 
 ```bash
 printf '{"user_id":"u1","event_type":"login","timestamp":1714000100}\n{"user_id":"u2","event_type":"view","timestamp":1714000101}\n' \
