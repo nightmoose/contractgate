@@ -84,6 +84,9 @@ jobs:
           fi
           echo "version=${TAG_VERSION}" >> "$GITHUB_OUTPUT"
 
+      - name: Assert dashboard/package.json version matches Cargo.toml
+        run: bash scripts/check-dashboard-version.sh
+
   # ── 2. CLI cross-compile + tarball ─────────────────────────────────────────
   # Builds the `contractgate` binary for each target and packages it as:
   #   contractgate-<VERSION>-<TARGET>.tar.gz
