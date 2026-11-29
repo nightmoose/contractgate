@@ -3,7 +3,7 @@
 **RFC:** 046  
 **Plan tier:** Growth+ (Try It mode available on Free)
 
-The API Workbench turns API exploration into contract creation in one workflow. Paste a base URL, OpenAPI spec, curl command, or Postman/Bruno collection, explore endpoints live in your browser, infer a contract schema from real responses, refine field rules, and deploy enforcement — all without DataContractGate ever touching your credentials or response payloads.
+The API Workbench turns API exploration into contract creation in one workflow. Paste a base URL, OpenAPI spec, curl command, or Postman/Bruno collection, explore endpoints live in your browser, infer a contract schema from real responses, refine field rules, and deploy enforcement, all without DataContractGate ever touching your credentials or response payloads.
 
 ---
 
@@ -39,7 +39,7 @@ The Workbench accepts any of the following seed formats:
 
 | Mode | What to provide |
 |---|---|
-| **Base URL** | `https://api.example.com/v2` — DataContractGate attempts to auto-discover `openapi.json` or `swagger.json` at common paths |
+| **Base URL** | `https://api.example.com/v2`: DataContractGate attempts to auto-discover `openapi.json` or `swagger.json` at common paths |
 | **OpenAPI URL** | Direct URL to an OpenAPI 3.x or Swagger 2.x spec (JSON or YAML) |
 | **Upload** | Drop a `.json` or `.yaml` spec file onto the page |
 | **curl** | Paste a curl command: `curl -X GET "https://..." -H "Authorization: Bearer TOKEN"` |
@@ -55,10 +55,10 @@ After seeding, discovered endpoints appear in the left sidebar with method badge
 
 **Request panel:**
 
-- **Path parameters** — auto-populated from the spec; editable inline.
-- **Query parameters** — toggle enabled/disabled per param.
-- **Auth** — select None, Bearer, API Key, or Basic. Credentials stored in `sessionStorage` only.
-- **Request body** — editable JSON textarea for POST/PUT/PATCH methods.
+- **Path parameters**: auto-populated from the spec; editable inline.
+- **Query parameters**: toggle enabled/disabled per param.
+- **Auth**: select None, Bearer, API Key, or Basic. Credentials stored in `sessionStorage` only.
+- **Request body**: editable JSON textarea for POST/PUT/PATCH methods.
 
 Click **Send** to fire the request from your browser.
 
@@ -82,11 +82,11 @@ After a successful response, DataContractGate infers a field schema from the JSO
 
 Each field receives a **confidence score** (0–100):
 
-- 🟢 ≥70 — high confidence
-- 🟡 40–69 — review recommended
-- 🔴 <40 — low confidence, likely needs manual override
+- 🟢 ≥70: high confidence
+- 🟡 40–69: review recommended
+- 🔴 <40: low confidence, likely needs manual override
 
-Send the same endpoint multiple times (with different params) to improve confidence — the Workbench merges samples on each send.
+Send the same endpoint multiple times (with different params) to improve confidence: the Workbench merges samples on each send.
 
 ---
 
@@ -102,7 +102,7 @@ Click any field row to expand the refinement panel:
 | Enum values | Comma-separated allowed values |
 | Min / Max | Numeric bounds (inclusive) |
 | Required | Toggle required/optional |
-| PII | Flag as PII — added to `glossary` with `pii: true` constraint |
+| PII | Flag as PII, added to `glossary` with `pii: true` constraint |
 | Annotation | Free-text business rule stored in the `glossary` |
 
 ---
@@ -141,7 +141,7 @@ ontology:
 
 glossary:
   - field: email
-    description: "PII field — handle with care"
+    description: "PII field: handle with care"
     constraints: "pii: true"
 ```
 
@@ -151,7 +151,7 @@ Download as `.yaml` or click **Deploy to DataContractGate** to call `POST /contr
 
 The ODCS export targets the [Open Data Contract Standard](https://github.com/bitol-io/open-data-contract-standard). Select the target version from the dropdown:
 
-- **Latest (2.2.2)** — default
+- **Latest (2.2.2)**: default
 - 2.1.0
 - 2.0.0
 
@@ -173,9 +173,9 @@ A **Bruno Collection** (`.bru`) is also available for teams using Bruno as their
 
 ## Newman CLI pipe / curl pipe (`contractgate infer`)
 
-Two input modes — both are fully local, no network calls, no API key required.
+Two input modes; both are fully local, no network calls, no API key required.
 
-### `--from-stdin` — pipe any curl output directly
+### `--from-stdin`: pipe any curl output directly
 
 The fastest path for CORS-blocked APIs. Run curl locally and pipe the response straight into the infer command:
 
@@ -196,7 +196,7 @@ curl "https://api.example.com/orders" \
 
 The JSON may be a single object or an array of objects. Arrays are flattened and all items are used as samples to improve confidence scores.
 
-### `--from-newman` — Newman reporter export
+### `--from-newman`: Newman reporter export
 
 ```bash
 # 1. Run collection and export results
@@ -232,10 +232,10 @@ contractgate infer \
 
 After an endpoint is saved to the suite, click **Check drift** to re-probe it against its saved contract. The drift report shows:
 
-- 🟢 **Fields added** — new fields in the response not covered by the contract
-- 🔴 **Fields removed** — fields the contract expects that are no longer in the response
-- 🟡 **Type changes** — a field's observed type no longer matches the contract
-- 🟡 **New enum values** — values observed outside the contract's allowed set
+- 🟢 **Fields added**: new fields in the response not covered by the contract
+- 🔴 **Fields removed**: fields the contract expects that are no longer in the response
+- 🟡 **Type changes**: a field's observed type no longer matches the contract
+- 🟡 **New enum values**: values observed outside the contract's allowed set
 
 Drift results link to the contract's version history in the Contracts page.
 

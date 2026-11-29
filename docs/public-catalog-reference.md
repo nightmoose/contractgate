@@ -1,9 +1,9 @@
-# Public Data Catalog — API Reference
+# Public Data Catalog: API Reference
 
 **RFC:** 034  
 **Status:** Accepted  
 **Added:** 2026-05-24  
-**Plan:** Browse and fork — Free; Export — Free
+**Plan:** Browse and fork: Free; Export: Free
 
 ---
 
@@ -55,7 +55,7 @@ not included in the list response; use the detail endpoint.
 Get a single catalog entry including the full YAML contract. No authentication
 required.
 
-**Path parameter:** `id` — UUID of the public contract.
+**Path parameter:** `id`: UUID of the public contract.
 
 **Response `200 OK`:**
 
@@ -88,7 +88,7 @@ optional `fork_filter`.
 
 **Auth:** required (`x-api-key` header).
 
-**Path parameter:** `id` — UUID of the public contract to fork (from `GET /public-contracts`).
+**Path parameter:** `id`: UUID of the public contract to fork (from `GET /public-contracts`).
 
 **Request body:**
 
@@ -136,7 +136,7 @@ Hosted Free allows 3 non-deleted contracts. A fork that would pass that cap retu
 
 Fork a whole public catalog family into the caller's org. `{id}` is the family UUID or slug (`stripe-charges-pipeline`, `shopify-orders-pipeline`, `ga4-events-pipeline`).
 
-One transaction creates one private contract per link — the same mechanics as `POST /contracts/{id}/fork`, including `parent_public_contract_id` — and one private family with the same chain and boundaries. The body may be `{}`. Optional `name` renames the private family.
+One transaction creates one private contract per link (the same mechanics as `POST /contracts/{id}/fork`, including `parent_public_contract_id`) and one private family with the same chain and boundaries. The body may be `{}`. Optional `name` renames the private family.
 
 If the Free contract cap would be exceeded, the response is `402` `plan_limit` and nothing is written. See [contract-families-reference.md](contract-families-reference.md).
 
@@ -150,7 +150,7 @@ result as a CSV. The contract ID must belong to a fork (a contract with a
 
 **Auth:** required (`x-api-key` header).
 
-**Path parameter:** `id` — UUID of the forked contract in the caller's org.
+**Path parameter:** `id`: UUID of the forked contract in the caller's org.
 
 **Query parameters:**
 
@@ -286,6 +286,6 @@ failure. Needs PyYAML.
 
 ## Related
 
-- [RFC-034](rfcs/034-public-data-source-contracts.md) — design rationale.
-- [csv-inference-reference.md](csv-inference-reference.md) — infer a contract from your own CSV.
-- [url-inference-reference.md](url-inference-reference.md) — infer a contract from a live URL.
+- [RFC-034](rfcs/034-public-data-source-contracts.md): design rationale.
+- [csv-inference-reference.md](csv-inference-reference.md): infer a contract from your own CSV.
+- [url-inference-reference.md](url-inference-reference.md): infer a contract from a live URL.

@@ -15,7 +15,7 @@ adding the bot to your workspace.
 
 ---
 
-## Step 1 — Create the Slack App
+## Step 1: Create the Slack App
 
 1. Go to **https://api.slack.com/apps** and click **Create New App**.
 2. Choose **From scratch**.
@@ -24,7 +24,7 @@ adding the bot to your workspace.
 
 ---
 
-## Step 2 — Configure OAuth Scopes
+## Step 2: Configure OAuth Scopes
 
 In the sidebar, go to **OAuth & Permissions → Scopes → Bot Token Scopes**
 and add the following:
@@ -43,7 +43,7 @@ and add the following:
 
 ---
 
-## Step 3 — Enable Events API
+## Step 3: Enable Events API
 
 1. In the sidebar, go to **Event Subscriptions**.
 2. Toggle **Enable Events** to **On**.
@@ -52,26 +52,26 @@ and add the following:
    https://<your-vercel-domain>/api/slack/events
    ```
    Slack will immediately send a `url_verification` POST. The handler
-   responds with the `challenge` value — you should see a green **Verified** badge.
+   responds with the `challenge` value; you should see a green **Verified** badge.
 
 4. Under **Subscribe to bot events**, add:
-   - `app_mention` — fires when someone @-mentions the bot in a channel
-   - `message.im` — fires when someone DMs the bot directly
+   - `app_mention`: fires when someone @-mentions the bot in a channel
+   - `message.im`: fires when someone DMs the bot directly
 
 5. Click **Save Changes**.
 
 ---
 
-## Step 4 — Install the App to Your Workspace
+## Step 4: Install the App to Your Workspace
 
 1. Go to **OAuth & Permissions** and click **Install to Workspace**.
 2. Review and approve the requested permissions.
 3. You'll be redirected back and shown a **Bot User OAuth Token** starting
-   with `xoxb-`. Copy it — this is your `SLACK_BOT_TOKEN`.
+   with `xoxb-`. Copy it: this is your `SLACK_BOT_TOKEN`.
 
 ---
 
-## Step 5 — Set Environment Variables on Vercel
+## Step 5: Set Environment Variables on Vercel
 
 In your Vercel project (**Settings → Environment Variables**), add the
 following server-side (non-`NEXT_PUBLIC_`) variables:
@@ -82,17 +82,17 @@ following server-side (non-`NEXT_PUBLIC_`) variables:
 | `SLACK_SIGNING_SECRET` | **Basic Information** → App Credentials → Signing Secret |
 | `SLACK_ANNOUNCE_SECRET` | Generate locally: `openssl rand -hex 32` |
 | `LLM_PROVIDER` | `xai` or `anthropic` (default). Q&A model backend. |
-| `XAI_API_KEY` | Required when `LLM_PROVIDER=xai` — https://console.x.ai/ |
+| `XAI_API_KEY` | Required when `LLM_PROVIDER=xai`: https://console.x.ai/ |
 | `XAI_MODEL` | Optional; default `grok-4` |
-| `ANTHROPIC_API_KEY` | Required when `LLM_PROVIDER=anthropic` — https://console.anthropic.com/ |
+| `ANTHROPIC_API_KEY` | Required when `LLM_PROVIDER=anthropic`: https://console.anthropic.com/ |
 | `ANTHROPIC_MODEL` | Optional; default `claude-sonnet-4-6` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase dashboard → Project Settings → API |
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase dashboard → Project Settings → API |
-| `SLACK_LLM_PER_USER_HOUR` | Optional; default `10` — max LLM replies per user per hour |
-| `SLACK_LLM_PER_USER_DAY` | Optional; default `30` — max LLM replies per user per UTC day |
-| `SLACK_LLM_PER_THREAD` | Optional; default `12` — max LLM replies per DM/thread |
-| `SLACK_LLM_MAX_TOKENS` | Optional; default `512` — completion size cap |
-| `SLACK_LLM_HISTORY_LIMIT` | Optional; default `8` — prior messages sent to the model |
+| `SLACK_LLM_PER_USER_HOUR` | Optional; default `10`: max LLM replies per user per hour |
+| `SLACK_LLM_PER_USER_DAY` | Optional; default `30`: max LLM replies per user per UTC day |
+| `SLACK_LLM_PER_THREAD` | Optional; default `12`: max LLM replies per DM/thread |
+| `SLACK_LLM_MAX_TOKENS` | Optional; default `512`: completion size cap |
+| `SLACK_LLM_HISTORY_LIMIT` | Optional; default `8`: prior messages sent to the model |
 | `SLACK_ALLOWED_TEAM_IDS` | Optional; comma-separated Slack team IDs; empty = any install |
 
 **Abuse note:** Intake (`I'm interested`) never calls the LLM. General Q&A is
@@ -102,14 +102,14 @@ internal + invited workspaces.
 
 **Product knowledge:** Q&A is grounded in
 `dashboard/app/api/slack/bot-knowledge.md` (loaded into the system prompt at
-runtime). Update that file when plans, architecture, or positioning change —
+runtime). Update that file when plans, architecture, or positioning change;
 do not dump entire RFCs into the prompt.
 
 After setting variables, **redeploy** the Vercel project so they take effect.
 
 ---
 
-## Step 6 — Add the Bot to a Channel
+## Step 6: Add the Bot to a Channel
 
 The bot responds to DMs automatically once installed. To have it respond to
 @-mentions in a channel:
@@ -120,7 +120,7 @@ The bot responds to DMs automatically once installed. To have it respond to
 
 ---
 
-## Step 7 — Test It
+## Step 7: Test It
 
 **DM test:**
 1. Find DataContractGate in your workspace's Apps section and send it a message:
@@ -197,7 +197,7 @@ jobs:
     -H "Content-Type: application/json" \
     -d '{"type":"url_verification","challenge":"test123"}'
   # Expected: {"challenge":"test123"}
-  # Note: this bypasses signature check — Slack sends the real signature
+  # Note: this bypasses signature check (Slack sends the real signature)
   ```
-  _(The production handler will reject unsigned requests — the above is just
+  _(The production handler will reject unsigned requests; the above is just
   to confirm the route is reachable and parses JSON correctly.)_

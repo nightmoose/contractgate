@@ -118,6 +118,17 @@ fn physical_to_field_type(s: &str) -> FieldType {
     }
 }
 
+/// The length argument of a SQL-ish string type, e.g. `18` from
+/// `varchar(18)` or `nvarchar(255)`. `None` when there is no parenthesized
+/// argument, or it is not a single integer (a precision/scale pair like
+/// `decimal(10,2)` never reaches this: `physical_to_field_type` already
+/// maps `decimal` to `FieldType::Float`).
+fn physical_type_length(s: &str) -> Option<usize> {
+    let open = s.find('(')?;
+    let close = s[open..].find(')')? + open;
+    s[open + 1..close].trim().parse().ok()
+}
+
 // ---------------------------------------------------------------------------
 // Property flattening (D-001)
 // ---------------------------------------------------------------------------
@@ -988,6 +999,16 @@ fn import_mode_b(
     let quality = extract_quality_rules_from_props(props);
 
     let mut warnings = Vec::new();
+    let bare_bounds = bare_min_max_fields(props);
+    if !bare_bounds.is_empty() {
+        warnings.push(format!(
+            "bare 'minimum'/'maximum' on {} are not part of the ODCS v3.x schema \
+             (SchemaBaseProperty has no such field; only logicalTypeOptions is open for \
+             implementation metadata) and are ignored. Use logicalTypeOptions.minimum / \
+             logicalTypeOptions.maximum instead",
+            bare_bounds.join(", ")
+        ));
+    }
     // The note is for the default (first object). An explicit schema_object
     // means the caller already chose, so it is not repeated.
     if schema_seq.len() > 1 && schema_object.is_none() {
@@ -1135,6 +1156,35 @@ fn unflatten_odcs_properties(props: &[Value]) -> Result<Vec<FieldDefinition>, St
     Ok(fields)
 }
 
+/// Property (and nested object/array item) names that set `minimum` or
+/// `maximum` directly on the property, rather than under
+/// `logicalTypeOptions`. The official ODCS v3.x `SchemaBaseProperty` schema
+/// has `unevaluatedProperties: false` and does not list `minimum` /
+/// `maximum` among its allowed keys (only the open `logicalTypeOptions`
+/// object carries that kind of metadata), so a bare `minimum` / `maximum`
+/// is silently dropped by this importer and should be flagged.
+fn bare_min_max_fields(props: &[Value]) -> Vec<String> {
+    let mut out = Vec::new();
+    collect_bare_min_max(props, &mut out);
+    out
+}
+
+fn collect_bare_min_max(props: &[Value], out: &mut Vec<String>) {
+    for p in props {
+        let Some(m) = p.as_mapping() else { continue };
+        let name = m.get("name").and_then(|v| v.as_str()).unwrap_or("item");
+        if m.contains_key("minimum") || m.contains_key("maximum") {
+            out.push(name.to_string());
+        }
+        if let Some(nested) = m.get("properties").and_then(|v| v.as_sequence()) {
+            collect_bare_min_max(nested, out);
+        }
+        if let Some(item) = m.get("items") {
+            collect_bare_min_max(std::slice::from_ref(item), out);
+        }
+    }
+}
+
 fn yaml_to_json_values(seq: &[Value]) -> Vec<serde_json::Value> {
     seq.iter()
         .map(|v| match v {
@@ -1229,6 +1279,18 @@ fn odcs_prop_to_field(m: &Mapping, full_name: &str) -> Result<FieldDefinition, S
     let mut max_length = opt("maxLength")
         .and_then(|v| v.as_u64())
         .map(|n| n as usize);
+    // `physicalType: varchar(18)` (or `char`, `nvarchar`, ...) sets a max
+    // length too, when `logicalTypeOptions.maxLength` did not already set
+    // one. Types with a numeric arg that already map to a non-string
+    // FieldType (`decimal(10,2)`, `numeric(10,2)`) are matched by
+    // `physical_to_field_type` before reaching the default String case, so
+    // this only fires for genuinely string-ish physical types.
+    if max_length.is_none() && field_type == FieldType::String {
+        max_length = m
+            .get("physicalType")
+            .and_then(|v| v.as_str())
+            .and_then(physical_type_length);
+    }
     // Date bounds are strings in ODCS; only numeric bounds map to CG min/max.
     let mut min = opt("minimum").and_then(|v| v.as_f64());
     let mut max = opt("maximum").and_then(|v| v.as_f64());

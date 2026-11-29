@@ -1,7 +1,7 @@
 # Collaboration Reference (RFC-033)
 
 Provider-consumer collaboration lets an org that owns a contract grant scoped
-roles to **other orgs** on that contract alone — without inviting them into your
+roles to **other orgs** on that contract alone, without inviting them into your
 org and without exposing runtime data (audit logs, quarantine events, PII salt).
 
 ---
@@ -10,7 +10,7 @@ org and without exposing runtime data (audit logs, quarantine events, PII salt).
 
 | Role       | Can…                                                                |
 |------------|---------------------------------------------------------------------|
-| `owner`    | Everything. The authoring org. Implicit — never stored in the grant table. |
+| `owner`    | Everything. The authoring org. Implicit; never stored in the grant table. |
 | `editor`   | Open change proposals. Comment. Read. Cannot grant roles or approve proposals. |
 | `reviewer` | Approve or reject open proposals. Comment. Read. Cannot grant roles or apply. |
 | `viewer`   | Read the contract definition and comments/proposals. Cannot write anything. |
@@ -19,7 +19,7 @@ Roles are **strictly ordered**: owner > reviewer > editor > viewer.
 
 A collaborator role scopes to the contract definition and its review surface only.
 Collaborators **cannot** access the owner org's `audit_log`, `quarantine_events`,
-or `contracts.pii_salt` — these remain owner-org-scoped by Postgres RLS.
+or `contracts.pii_salt`; these remain owner-org-scoped by Postgres RLS.
 
 ## Reading the contract as a collaborator (2026-10-14, C3)
 
@@ -106,11 +106,11 @@ Grant a collaborator role to another org.
 ```
 
 `role` must be `"editor"`, `"reviewer"`, or `"viewer"`. Posting `"owner"` is an
-error — the owner role is determined by `contracts.org_id`, not this table.
+error: the owner role is determined by `contracts.org_id`, not this table.
 
 If a grant already exists for the org, it is updated to the new role (upsert).
 
-**Response** `201 Created` — the new/updated `CollaboratorRow`.
+**Response** `201 Created`: the new/updated `CollaboratorRow`.
 
 ---
 
@@ -126,7 +126,7 @@ Change an existing collaborator's role.
 { "role": "reviewer" }
 ```
 
-**Response** `200 OK` — the updated `CollaboratorRow`.
+**Response** `200 OK`: the updated `CollaboratorRow`.
 
 ---
 
@@ -187,9 +187,9 @@ Add a comment to a contract.
 }
 ```
 
-`field` is optional — omit it for a whole-contract comment.
+`field` is optional: omit it for a whole-contract comment.
 
-**Response** `201 Created` — the new `CommentRow`.
+**Response** `201 Created`: the new `CommentRow`.
 
 ---
 
@@ -199,7 +199,7 @@ Mark a comment as resolved.
 
 **Minimum role:** viewer
 
-**Response** `200 OK` — the updated `CommentRow` with `"resolved": true`.
+**Response** `200 OK`: the updated `CommentRow` with `"resolved": true`.
 
 #### `DELETE /contracts/{name}/comments/{id}`
 
@@ -264,7 +264,7 @@ Open a new change proposal.
 }
 ```
 
-**Response** `201 Created` — the new `ProposalRow` with `"status": "open"`.
+**Response** `201 Created`: the new `ProposalRow` with `"status": "open"`.
 
 ---
 
@@ -285,7 +285,7 @@ already-decided proposal returns `400`.
 
 `decision` must be `"approved"` or `"rejected"`.
 
-**Response** `200 OK` — the updated `ProposalRow`.
+**Response** `200 OK`: the updated `ProposalRow`.
 
 ---
 
@@ -295,11 +295,11 @@ Mark an approved proposal as applied.
 
 **Minimum role:** owner
 
-The proposal must be in `"approved"` status. The response includes `proposed_yaml` —
+The proposal must be in `"approved"` status. The response includes `proposed_yaml`:
 use this content to create a new contract version (via `POST /contracts/{name}/versions`
 or `POST /contracts/deploy`).
 
-**Response** `200 OK` — the updated `ProposalRow` with `"status": "applied"`.
+**Response** `200 OK`: the updated `ProposalRow` with `"status": "applied"`.
 
 ---
 

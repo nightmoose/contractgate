@@ -1,4 +1,4 @@
-# Event Payload Storage — Reference
+# Event Payload Storage: Reference
 
 **RFC:** 086
 **Status:** Backend implemented (dashboard + consumer-path gating are follow-ups)
@@ -10,7 +10,7 @@
 
 DataContractGate records an audit row for **every** ingested event and a quarantine
 row for every **failed** event. By default those rows now store only *metadata*
-— contract, version, pass/fail, violations, counts, source IP, timing — and
+(contract, version, pass/fail, violations, counts, source IP, timing) and
 **not** the event body. Storing the body (`audit_log.raw_event`,
 `quarantine_events.payload`, both post-transform per RFC-004) is opt-in and
 paid-only.
@@ -55,7 +55,7 @@ Bodies are stored only when **all** of:
 this gate. The org switch and the per-contract override still have to be on.
 Hosted production leaves the variable unset. Self-hosted / dev deployments
 (no org context) always store. On a lookup error
-or missing org row, ingest **redacts** (fail-closed — never store what we're not
+or missing org row, ingest **redacts** (fail-closed: never store what we're not
 paid/permitted to hold).
 
 When a body is not stored, the row is written with an empty/NULL body and a
@@ -89,7 +89,7 @@ return the same effective field on `ContractResponse`.
 ## Turning it off purges history
 
 - **Org switch on → off:** all stored bodies for the org are purged.
-- **Per-contract override on → off:** write-forward only — new events stop
+- **Per-contract override on → off:** write-forward only; new events stop
   storing bodies; existing bodies are **not** purged.
   Turning off a contract's payload override does not delete stored bodies; they stay until someone runs `POST /contracts/{id}/purge-bodies` (or turns off the org switch).
 - **Purge body history (per contract):** redacts stored bodies on demand,
@@ -97,7 +97,7 @@ return the same effective field on `ContractResponse`.
 
 Purge redacts **in place**: it nulls the body column and sets the redaction
 marker. It never deletes an `audit_log`, `quarantine_events`, or
-`forwarded_events` row — all rows and metadata are retained.
+`forwarded_events` row; all rows and metadata are retained.
 `forwarded_events.payload` is set to JSON `null` (the column is `NOT NULL`).
 Org switch off and `POST /contracts/{id}/purge-bodies` both do this, for the
 org or for that contract. The per-contract override off does not purge any
@@ -119,7 +119,7 @@ All routes are org-scoped (owner/admin; production requires a resolvable org).
 
 Body `{ "enabled": true }`. Enabling requires a paid plan. Otherwise the
 response is `400` and the message names every plan the paid-plan check accepts
-(`growth`, `aisg_pro`, `enterprise` — DataContractGate Pro, AISchemaGate Pro,
+(`growth`, `aisg_pro`, `enterprise`: DataContractGate Pro, AISchemaGate Pro,
 and Enterprise). That list is the same slice the check uses, so a new paid
 plan shows up in the message without a separate copy. Setting `false` purges
 all stored bodies for the org, including `forwarded_events` payloads (JSON
@@ -127,7 +127,7 @@ all stored bodies for the org, including `forwarded_events` payloads (JSON
 
 ### `PATCH /contracts/{id}/payload-storage`
 
-Body `{ "enabled": false }`. Per-contract override. Write-forward only — does
+Body `{ "enabled": false }`. Per-contract override. Write-forward only; does
 not purge history. `404` if the contract isn't owned by the caller's org.
 
 ### `POST /contracts/{id}/purge-bodies`
@@ -152,8 +152,8 @@ UPDATE orgs SET plan = 'growth' WHERE id = 'your-org-id';
 
 ## Related
 
-- [Passed events](passed-events-reference.md) — cursor page of forwarded (passing) events.
-- [RFC-086](rfcs/086-gated-event-payload-storage.md) — design + implementation notes.
-- [Quarantine + Replay reference](quarantine-replay-reference.md) — replay
+- [Passed events](passed-events-reference.md): cursor page of forwarded (passing) events.
+- [RFC-086](rfcs/086-gated-event-payload-storage.md): design + implementation notes.
+- [Quarantine + Replay reference](quarantine-replay-reference.md): replay
   requires a stored body; redacted rows are non-replayable.
-- [Plan gating reference](plan-gating-reference.md) — tier feature matrix.
+- [Plan gating reference](plan-gating-reference.md): tier feature matrix.

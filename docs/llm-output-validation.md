@@ -10,7 +10,7 @@ If your job is to **wire up data ingestion** (Kafka, Kinesis, warehouse),
 read [`llm-integration.md`](llm-integration.md) instead. This playbook is
 for the **AI output** use case.
 
-- **Product:** AISchemaGate — <https://aischemagate.com>
+- **Product:** AISchemaGate: <https://aischemagate.com>
 - **Docs:** <https://aischemagate.dev>
 - **API base URL:** `https://api.datacontractgate.com`
 - **SDK design:** [RFC-094](rfcs/094-sdk-llm-output-guard.md)
@@ -36,10 +36,10 @@ See [`auth-reference.md`](auth-reference.md) if you don't have a key yet.
 
 ## §1 Author an output contract
 
-Collect 5–20 **known-good** JSON outputs from your LLM — the ones your
+Collect 5–20 **known-good** JSON outputs from your LLM: the ones your
 pipeline would be happy to accept. Hand them to `POST /contracts/infer`
 and review the generated YAML before you deploy. The brief case for 5–20
-samples is in [RFC-093](rfcs/093-egress-first-class.md) — fewer samples
+samples is in [RFC-093](rfcs/093-egress-first-class.md): fewer samples
 under-constrain the schema and let hallucinations through.
 
 ```bash
@@ -131,7 +131,7 @@ if (result.ok) storeInvoice(result.payload);
 ```
 
 The returned `payload` is the **egress-sanitized** form the gateway
-produced via `POST /egress/{contract_id}` — forward this downstream. Do
+produced via `POST /egress/{contract_id}`. Forward this downstream. Do
 not forward `resp.choices[0].message.content` after a `block` or `fail`
 disposition. See [`egress-validation-reference.md`](egress-validation-reference.md).
 
@@ -169,7 +169,7 @@ pair; override via the `repair_prompt` / `repairPrompt` constructor
 option.
 
 **Exhausted budget**: `result.ok == false`. Do not forward
-`result.payload` — surface to a human / log and move on. The sanitized
+`result.payload`; surface to a human / log and move on. The sanitized
 payload is still well-formed, which is misleading if you treat it as
 authoritative.
 
@@ -243,14 +243,14 @@ const clean = await gate.maskPrompt(
 Under the hood this is `POST /v1/ingest/{contract_id}` with
 `dry_run=true`; the transforms run server-side and the sanitized dict
 comes back. Never send the raw dict to the LLM after you have a prompt
-contract — the transformed form is the trustworthy one.
+contract; the transformed form is the trustworthy one.
 
 ## §5 Provider quickstarts
 
 ### §5.1 OpenAI (JSON mode)
 
 Covered in §2. For OpenAI's structured-outputs feature, pass
-`response_format={"type": "json_schema", "json_schema": {...}}` — the
+`response_format={"type": "json_schema", "json_schema": {...}}`; the
 SDK forwards it to the provider unchanged. The schema you send to OpenAI
 and the contract you deploy are independent surfaces; keep them in sync
 (or infer both from the same sample set).
@@ -374,7 +374,7 @@ result = gate.validate_only(str(output))
 
 If your agent runs through an MCP host that has
 `@nightmoose/contractgate-mcp-server` connected, call the shipped
-`egress_validate` tool directly — the agent already has the JSON object
+`egress_validate` tool directly: the agent already has the JSON object
 after its LLM step, so `LLMGate`'s extractor is unnecessary. See
 [`mcp-reference.md`](mcp-reference.md) for the full tool surface.
 
@@ -384,7 +384,7 @@ Before you declare the integration done, run one known-bad and one
 known-good object through `validate_only` and check the result:
 
 ```python
-# Known-bad: schema-valid wrong event (amount is negative — contract says min: 0).
+# Known-bad: schema-valid wrong event (amount is negative, contract says min: 0).
 bad = {"invoice_id": "INV-000001", "vendor": "ACME",
        "amount": -49.99, "currency": "USD", "due_date": "2026-11-01"}
 assert gate.validate_only(bad).ok is False
@@ -411,7 +411,7 @@ for the rationale. Follow-up RFC pending user demand.
 The extractor supports OpenAI chat (JSON mode and tool_calls), OpenAI
 Responses `output_parsed`, Anthropic `tool_use` and text blocks, raw
 JSON strings (with markdown fence tolerance), and dict passthrough.
-Anything else — call `extract_json` yourself or pass the already-parsed
+Anything else: call `extract_json` yourself or pass the already-parsed
 dict to `validate_only`.
 
 ### `LLMResponseError: response is not valid JSON`
@@ -440,12 +440,12 @@ Do not forward it; surface the `result.violations` to the human.
 [RFC-004](rfcs/004-pii-masking.md) Q7: fields with a `transform:` carry
 the **transformed** value in the violation, not the raw. If the model
 produced an invalid email, the violation shows `hmac-sha256:...` not
-the raw address. This is a privacy invariant — the raw never leaves the
+the raw address. This is a privacy invariant; the raw never leaves the
 validator.
 
-### "Forward only `payload`" — what does that mean concretely?
+### "Forward only `payload`": what does that mean concretely?
 
-RFC-093 §Design 1 — on `block` or `fail`, the original request body is
+RFC-093 §Design 1: on `block` or `fail`, the original request body is
 no longer safe to forward (it contains the rejected fields). The
 `payload` field in the egress response is the sanitized form:
 only-passing records, with RFC-004 transforms applied. Build your
@@ -453,14 +453,14 @@ downstream call from `result.payload` not from the raw LLM response.
 
 ## See also
 
-- [RFC-094](rfcs/094-sdk-llm-output-guard.md) — `LLMGate` SDK design.
-- [RFC-095](rfcs/095-llm-agent-integration-docs-and-positioning.md) —
+- [RFC-094](rfcs/094-sdk-llm-output-guard.md): `LLMGate` SDK design.
+- [RFC-095](rfcs/095-llm-agent-integration-docs-and-positioning.md):
   this playbook's design + aischemagate.com copy lock.
-- [RFC-093](rfcs/093-egress-first-class.md) — egress as a first-class
+- [RFC-093](rfcs/093-egress-first-class.md): egress as a first-class
   door; the engine behind `LLMGate`.
-- [`llm-sdk-reference.md`](llm-sdk-reference.md) — full `LLMGate` API
+- [`llm-sdk-reference.md`](llm-sdk-reference.md): full `LLMGate` API
   reference, Python + TypeScript side-by-side.
-- [`llm-integration.md`](llm-integration.md) — agent-executable playbook
+- [`llm-integration.md`](llm-integration.md): agent-executable playbook
   for data ingestion (streaming, warehouse, Kafka, Kinesis).
-- [`egress-validation-reference.md`](egress-validation-reference.md) —
+- [`egress-validation-reference.md`](egress-validation-reference.md):
   the HTTP endpoint and semantics `LLMGate` wraps.

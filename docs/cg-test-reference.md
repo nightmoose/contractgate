@@ -1,4 +1,4 @@
-# `cg test` — Local Contract Dry-Run Reference
+# `contractgate test`: Local Contract Dry-Run Reference
 
 **RFC-076 | Added 2026-06-01**
 
@@ -10,7 +10,7 @@ against a contract YAML. No server, no Kafka, no network required.
 ## Synopsis
 
 ```
-cg test --contract <FILE> --data <FILE|-> [OPTIONS]
+contractgate test --contract <FILE> --data <FILE|-> [OPTIONS]
 ```
 
 ## Flags
@@ -18,21 +18,44 @@ cg test --contract <FILE> --data <FILE|-> [OPTIONS]
 | Flag | Default | Description |
 |---|---|---|
 | `--contract <FILE>` | *(required)* | Path to contract YAML file. |
-| `--data <FILE>` | *(required)* | Input data: NDJSON file, JSON array file, or single JSON object file. Use `-` to read from stdin. |
+| `--data <FILE>` | *(required)* | Input data: NDJSON file, JSON array file, single JSON object file, or CSV file. Use `-` to read from stdin. |
+| `--data-format auto\|json\|ndjson\|csv` | `auto` | Input data format. `auto` detects CSV from a `.csv` extension; anything else is parsed as JSON array / object or NDJSON, whichever matches. |
 | `--format human\|json` | `human` | Output format. `json` emits a machine-readable summary with per-record violation detail. |
 | `--fail-fast` | off | Stop at the first failing record. Uniqueness batch checks are skipped in this mode. |
 | `--quiet` | off | Print summary line only; suppress per-violation detail in human mode; suppress passing records in json mode. |
 
 ## Input formats
 
-`--data` accepts three shapes, auto-detected:
+`--data` accepts four shapes:
 
-- **NDJSON** — one JSON object per line (streams large files without loading all into memory).
-- **JSON array** — `[{...}, {...}]`.
-- **Single JSON object** — `{...}` (one record; fastest inner-loop iteration).
+- **NDJSON**: one JSON object per line (streams large files without loading all into memory).
+- **JSON array**: `[{...}, {...}]`.
+- **Single JSON object**: `{...}` (one record; fastest inner-loop iteration).
+- **CSV**: one header row plus one record per line, typed against the contract.
+  This is what `contractgate synth --format csv` writes, so a synth CSV file can
+  be checked back against the same contract.
 
-A malformed line in NDJSON is reported as a record-level error (with its index)
-rather than aborting — the remaining records still run.
+JSON/NDJSON/single-object are auto-detected regardless of `--data-format`. CSV
+needs either a `.csv` extension or an explicit `--data-format csv` (stdin, or a
+file without that extension).
+
+A malformed line in NDJSON, or a malformed row in CSV, is reported as a
+record-level error (with its index) rather than aborting; the remaining
+records still run.
+
+### CSV typing
+
+Column names are matched to contract fields the same way `synth --format csv`
+named them: a literal column name wins (`Amount [A]`, `Rate.x`), and otherwise
+the name is walked as a native nested or array path (`shipping.country`,
+`tags[0]`). Each cell is typed against the field it matches: `integer`,
+`number`, and `boolean` fields parse to a JSON number or boolean; anything
+else (and any cell that fails to parse) stays a JSON string, so the validator
+reports a clear type mismatch instead of a parse error. An empty cell means no
+value for that column: the key is left out of the record entirely, the same
+as an optional field `synth --format csv` had nothing to put there. A required
+field left empty is still reported missing, exactly as a JSON record that
+leaves the key out would be.
 
 ## Exit codes
 
@@ -43,7 +66,7 @@ rather than aborting — the remaining records still run.
 | `2` | Load or parse error: contract won't compile, data file unreadable, or unparseable top-level JSON. |
 
 Codes `0` and `1` mean the engine ran successfully. Code `2` means the tool
-couldn't start — distinguish it from `1` in CI to tell "my data is bad" from
+couldn't start; distinguish it from `1` in CI to tell "my data is bad" from
 "my harness is broken."
 
 ## Human output (default)
@@ -93,21 +116,21 @@ Passing records are included by default; add `--quiet` to suppress them.
 
 ```bash
 # Edit the contract, re-run immediately:
-cg test --contract contracts/events.yaml --data samples.ndjson
+contractgate test --contract contracts/events.yaml --data samples.ndjson
 ```
 
-### Chain with `cg infer`
+### Chain with `contractgate infer`
 
 ```bash
 curl "https://api.example.com/events" \
-  | cg infer --from-stdin --name events \
-  | cg test --contract contracts/events.yaml --data -
+  | contractgate infer --from-stdin --name events \
+  | contractgate test --contract contracts/events.yaml --data -
 ```
 
 ### CI assertion
 
 ```bash
-cg test --contract contracts/events.yaml --data tests/fixtures/events.ndjson \
+contractgate test --contract contracts/events.yaml --data tests/fixtures/events.ndjson \
   --format json --quiet
 # exit 1 fails the build; exit 2 flags a harness problem
 ```
@@ -115,19 +138,19 @@ cg test --contract contracts/events.yaml --data tests/fixtures/events.ndjson \
 ### Fail fast during development
 
 ```bash
-cg test --contract c.yaml --data big_sample.ndjson --fail-fast
+contractgate test --contract c.yaml --data big_sample.ndjson --fail-fast
 ```
 
-## What `cg test` does NOT do
+## What `contractgate test` does NOT do
 
 - No remote contract lookup (`id:uuid` is not supported; pass a local YAML path).
-- No metric formula evaluation — `validate_metric` checks min/max envelope only;
+- No metric formula evaluation: `validate_metric` checks min/max envelope only;
   formula metrics are skipped (the same way the hot-path engine skips them today).
   The dev loop reports exactly what production enforces.
 - No Kafka, no server, no `--features scaffold` required.
 
 ## See also
 
-- [`cg validate`](./cli-reference.md) — check whether a contract YAML is well-formed.
-- [`cg enforce`](./cli-reference.md) — shadow-enforce against live Kafka traffic.
-- [`cg infer`](./cli-reference.md) — derive a contract from a JSON response or Newman export.
+- [`contractgate validate`](./cli-reference.md): check whether a contract YAML is well-formed.
+- [`contractgate enforce`](./cli-reference.md): shadow-enforce against live Kafka traffic.
+- [`contractgate infer`](./cli-reference.md): derive a contract from a JSON response or Newman export.

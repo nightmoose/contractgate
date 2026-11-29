@@ -1,7 +1,7 @@
 # Support SLA (hosted DataContractGate)
 
 **Audience:** sales, CS, diligence  
-**Status:** Pre-scale — targets for Free, Pro and Enterprise  
+**Status:** Pre-scale: targets for Free, Pro and Enterprise  
 **Last updated:** 2026-11-11  
 
 Legal contracts (DPA, MSA) supersede this page when signed. These are **product
@@ -28,8 +28,8 @@ Pro is the plan formerly called **Growth** (the plan value in code is still
 | **Severity-2 (degraded)** | Best-effort | 1 business day | 4 business hours |
 | **Severity-3 (how-to)** | Docs first | 2 business days | 1 business day |
 | **Uptime target** | Best-effort | 99.5% monthly (hosted API), target only, no credits | Custom (MSA); default 99.9% with credits |
-| **Dedicated deployment** | — | — | Available |
-| **SSO / SAML** | — | — | Available |
+| **Dedicated deployment** | - | - | Available |
+| **SSO / SAML** | - | - | Available |
 | **Custom DPA / BAA path** | Standard DPA | Standard DPA | Negotiated |
 
 **Business hours:** Monday–Friday, 09:00–18:00 US Eastern, excluding US federal
@@ -41,9 +41,9 @@ holidays, unless the MSA says otherwise.
 
 | Severity | Examples |
 |---|---|
-| **1 — Outage** | Hosted API `/health` or `/ready` fail for all tenants; auth total failure; data loss risk |
-| **2 — Degraded** | Elevated 5xx, single-region impact, webhook lag, one feature broken with workaround |
-| **3 — Inquiry** | Config, contract design, integration questions, feature requests |
+| **1: Outage** | Hosted API `/health` or `/ready` fail for all tenants; auth total failure; data loss risk |
+| **2: Degraded** | Elevated 5xx, single-region impact, webhook lag, one feature broken with workaround |
+| **3: Inquiry** | Config, contract design, integration questions, feature requests |
 
 Report Severity-1 via the channel in your order form / MSA, and
 `status` / status page when published. Include org id, request ids, and
@@ -93,6 +93,6 @@ agreement is signed. Community / docs support only by default.
 
 ## Related
 
-- [Production runbook](ops/runbook-production.md) — how we operate the service  
-- [Plan gating](plan-gating-reference.md) — feature tiers  
-- [Data room](data-room/README.md) — diligence package  
+- [Production runbook](ops/runbook-production.md): how we operate the service  
+- [Plan gating](plan-gating-reference.md): feature tiers  
+- [Data room](data-room/README.md): diligence package  

@@ -1,4 +1,4 @@
-# Spike-day runbook — Show HN / launch traffic
+# Spike-day runbook: Show HN / launch traffic
 
 **Audience:** operator on call for a planned traffic spike on the hosted gateway
 (`contractgate-api` on Fly).
@@ -34,7 +34,7 @@ Checked Tuesday Nov 10, 2026, 12:52–13:07 America/New_York.
       `aws-1-us-east-2.pooler.supabase.com:5432`, not the direct host
       (`db.*.supabase.co`) and not the transaction pooler (port 6543).
       Staging startup logs had no "uses the Supabase direct host" warning.
-      Staging shares the production database — do not point an authenticated
+      Staging shares the production database; do not point an authenticated
       ingest load test at it.
 - [x] `CONTRACTGATE_DB_POOL_MAX_CONNECTIONS` × machine count is
       **under the Supabase session-pooler / Postgres limit**. Set
@@ -146,7 +146,7 @@ Supabase Small compute, checked 2026-11-10:
 |---|---|
 | Postgres `max_connections` | **90** (3 superuser-reserved; 87 usable) |
 | Session pooler `default_pool_size` | **72** (this project; the Small catalog default is 15) |
-| Pooler client cap | 400 (front door, mainly transaction mode — not the binding limit) |
+| Pooler client cap | 400 (front door, mainly transaction mode, not the binding limit) |
 
 The apps use **session mode on port 5432** (one Postgres backend per client).
 The binding caps are `default_pool_size` **72** and `max_connections` **90**.
@@ -169,14 +169,14 @@ below 25 and redeploy. Do not add machines.
 
 ---
 
-## 5. Scale commands (documented — run as needed)
+## 5. Scale commands (documented; run as needed)
 
 ```bash
 # machines × CONTRACTGATE_DB_POOL_MAX_CONNECTIONS must stay under the
 # session pool (default_pool_size 72) with headroom. Production is 25
 # per machine: 2 × 25 = 50. 3 × 25 = 75 exceeds 72. Do not scale
 # production above 2 without redoing §4. Stop staging first (§2).
-# Syntax only — 4 × 25 = 100 does not fit:
+# Syntax only: 4 × 25 = 100 does not fit:
 # fly scale count 4 -a contractgate-api
 
 # Resize the VM if CPU/memory is the ceiling. Production is already
@@ -196,7 +196,7 @@ fly status -a contractgate-api        # machines, regions, health
 | **429s** | Logs / metrics | Rising 429s = rate limits biting; expected under abuse, not normal load |
 | **Supabase connections** | Supabase dashboard → Database → Pooler | Under `default_pool_size` 72; no `EMAXCONNSESSION` or "too many connections" |
 | `/ready` failures, 503s | `fly logs`, Fly checks | No machine cycling on readiness |
-| **Quarantine** volume | Dashboard / `/quarantine` | Spikes mean bad-data flood, not an outage — triage after |
+| **Quarantine** volume | Dashboard / `/quarantine` | Spikes mean bad-data flood, not an outage; triage after |
 | Pool waits | Logs: `pool_acquire`, "ping timed out" | Rare; sustained waits = pool too small or pooler saturated |
 
 ```bash
@@ -210,11 +210,11 @@ fly logs -a contractgate-api | grep -E 'timed out|pool_acquire|too many connecti
 - **Shed load:** lower `fly.toml` concurrency `soft_limit` (or scale machines
   only after §4 still fits) so Fly queues/sheds instead of overwhelming Postgres.
 - **Rate limits:** the authenticated surface already rate-limits per key; abuse
-  shows as 429s — that is the gateway protecting itself, leave it on.
+  shows as 429s; that is the gateway protecting itself, leave it on.
 - **Pooler saturation:** lower `CONTRACTGATE_DB_POOL_MAX_CONNECTIONS` below 25
   and redeploy. Adding machines makes this worse. Rolling the secret back to
   70 (§8) restores the old over-cap setting; it does not relieve pressure.
-- Kafka/Confluent ingress is already disabled (`KAFKA_ENABLED=false`) — no action.
+- Kafka/Confluent ingress is already disabled (`KAFKA_ENABLED=false`); no action.
 
 ---
 

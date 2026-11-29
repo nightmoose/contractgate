@@ -26,12 +26,21 @@ kept as native YAML; an ODCS document is converted once, on the way in.
 | `required`, `primaryKey` | required |
 | `unique`, single-column `primaryKey` | batch uniqueness rule |
 | `logicalTypeOptions` `pattern`, `format`, `minLength`, `maxLength`, `minimum`, `maximum` | the matching field rules |
+| `physicalType: varchar(n)` / `char(n)` / `nvarchar(n)` (string types with a length argument) | `max_length: n`, unless `logicalTypeOptions.maxLength` already set one |
 | property `enum` (plain values or `{value: ...}` items) | allowed values |
 | property `quality` library metrics `nullValues`, `missingValues`, `duplicateValues`, `invalidValues` | quality rules |
 | property `name` | the field name, kept literally (`Rate.x` and `Amount [A]` are one field each, not a path) |
 | nested `properties` on an object, and `items` | nested objects and array items |
 
 Unknown ODCS fields are ignored.
+
+A `minimum` or `maximum` set directly on a property (not under
+`logicalTypeOptions`) is ignored, with a warning. The official ODCS v3.x
+`SchemaBaseProperty` schema has `unevaluatedProperties: false` and does not
+list `minimum` / `maximum` among its allowed keys — only the open
+`logicalTypeOptions` object is defined for that kind of metadata. Put bounds
+under `logicalTypeOptions.minimum` / `logicalTypeOptions.maximum` instead;
+see the table above.
 
 A property name is the column name. Dots and brackets stay in it. DataContractGate
 does not split `Rate.x` into an object `Rate` with a field `x`. A real nested

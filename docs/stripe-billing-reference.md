@@ -17,7 +17,7 @@ Enterprise is never auto-downgraded by webhooks.
 
 **Checkout is in-app-only (Option A).** Growth is purchased only by a logged-in
 user from the pricing page, so org resolution is always deterministic via
-`metadata.orgId`. There is **no public marketing Payment Link** — the old
+`metadata.orgId`. There is **no public marketing Payment Link**: the old
 email-match fallback was removed because it silently no-ops whenever the Stripe
 email differs from the signup email (an invisible "paid but still free" failure).
 If a public Payment Link funnel is ever added, it must stamp a deterministic
@@ -75,7 +75,7 @@ Handled events:
 
 Org resolution for checkout is `session.metadata.orgId` only (stamped by
 `create-checkout-session` on both the session and the subscription). No email
-fallback — see the Option A note above.
+fallback; see the Option A note above.
 
 ### Failure visibility (no more silent 200s)
 
@@ -83,11 +83,11 @@ The webhook still returns **200** to Stripe on handler errors (so Stripe doesn't
 retry-storm), but failures are now **persisted** to `stripe_failed_events` instead
 of living only in `console.error`. A row is written when:
 
-- `unresolved_org` — a `checkout.session.completed` arrived with no `metadata.orgId`.
-- `unexpected_price` — checkout used a price that isn't the configured Growth price.
-- `db_write_failed` — the Supabase `UPDATE orgs …` failed (e.g. schema drift like
+- `unresolved_org`: a `checkout.session.completed` arrived with no `metadata.orgId`.
+- `unexpected_price`: checkout used a price that isn't the configured Growth price.
+- `db_write_failed`: the Supabase `UPDATE orgs …` failed (e.g. schema drift like
   the 2026-06-05 `growth` check-constraint bug).
-- `handler_error` — any handler threw.
+- `handler_error`: any handler threw.
 
 `resolved=false` rows are the alerting signal that a paying customer may be stuck
 on free. Suggested alert (unresolved failures in the last 24h):
@@ -121,18 +121,18 @@ Stripe API version is pinned in code to `2026-05-27.dahlia` (matches `stripe@22`
 
 Columns added to `public.orgs`:
 
-- `stripe_customer_id text` — `cus_…`
-- `stripe_subscription_id text` — `sub_…`
-- `plan_status text` — mirrors Stripe subscription status; `null` for free orgs
+- `stripe_customer_id text`: `cus_…`
+- `stripe_subscription_id text`: `sub_…`
+- `plan_status text`: mirrors Stripe subscription status; `null` for free orgs
 
 Indexes on `stripe_customer_id` and `stripe_subscription_id` for webhook lookups.
 
-Table `public.stripe_processed_events` — webhook idempotency log
+Table `public.stripe_processed_events`: webhook idempotency log
 (`event_id` PK, `type`, `processed_at`).
 
 ### Migration 029
 
-Table `public.stripe_failed_events` — durable log of webhook events that failed
+Table `public.stripe_failed_events`: durable log of webhook events that failed
 to do useful work (`event_id` PK, `type`, `reason`, `detail`, `org_id`,
 `resolved`, `first_seen`, `last_seen`). Indexed on `(resolved, last_seen)` for the
 alerting query above. Written via the service-role key by the webhook.
@@ -146,7 +146,7 @@ is authoritative. Org resolution is deterministic via `metadata.orgId`.
 
 ## Known limitations
 
-- `billing/success` is cosmetic — no immediate session verification endpoint yet.
+- `billing/success` is cosmetic; no immediate session verification endpoint yet.
 - `plan_status` value constraint is left commented in migration 028 until there
   is data to validate against.
 - `stripe_failed_events` is written but not yet wired to an external alerter
