@@ -228,6 +228,14 @@ Shared by the Rust CLI, the Python CLI, and the Action:
 | `1` | FAIL (release-blocking: at least one run had a violation) |
 | `2` | The check could not run (bad file, network error, 4xx/5xx) |
 
+## Recording real traces
+
+`examples/aisg-route-check`'s demos use a deterministic fake agent so the
+example needs no model. To record traces from an actual agent session
+instead of writing them by hand, [`examples/aisg-mcp-proxy`](mcp-proxy.md)
+runs a proxy in front of your MCP tool servers that calls `RouteRecorder`
+for you on every `tools/call` and writes the trace file as the agent runs.
+
 ## Runnable example
 
 [`examples/aisg-route-check/`](../../examples/aisg-route-check/) has the

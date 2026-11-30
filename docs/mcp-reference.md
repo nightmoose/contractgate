@@ -157,5 +157,10 @@ follow. Use it when wiring DataContractGate into a repo for the first time.
 - Live ingest by default (`validate_events` defaults to dry-run).
 - Kafka / Kinesis / billing / collaborator management.
 - Invent contract fields that were not in the samples.
+- Sit in front of your other MCP servers. This server is a set of tools an
+  agent may *choose* to call, including `egress_validate`; a model that
+  skips the call skips the check. For the other MCP entry point, where the
+  proxy itself is the only server the host can reach,
+  see [`examples/aisg-mcp-proxy`](integrations/mcp-proxy.md).
 
 Full executable flow without MCP: <https://app.datacontractgate.com/llm-integration.md>.
