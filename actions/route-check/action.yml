@@ -1,0 +1,53 @@
+name: "AISchemaGate Route Check"
+description: "Repeat-run route check: fail the release if any run skipped a required tool or broke ordering."
+author: "AISchemaGate"
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  case:
+    description: "JSON file holding {case, policy} (and optionally traces)."
+    required: true
+  traces:
+    description: "JSON file holding a traces array, or {traces: [...]}. Required unless the case file already carries traces."
+    required: false
+    default: ""
+  api-key:
+    description: "AISchemaGate API key. Pass via a GitHub secret, never inline."
+    required: true
+  base-url:
+    description: "Gateway URL."
+    required: false
+    default: "https://api.datacontractgate.com"
+  python-version:
+    description: "Python version for the route-check venv."
+    required: false
+    default: "3.12"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install the AISchemaGate SDK
+      shell: bash
+      run: python -m pip install --quiet "${{ github.action_path }}/../../sdks/aischemagate/python"
+
+    - name: Run the repeat-run route check
+      shell: bash
+      env:
+        CONTRACTGATE_API_KEY: ${{ inputs.api-key }}
+        CONTRACTGATE_BASE_URL: ${{ inputs.base-url }}
+        CASE_FILE: ${{ inputs.case }}
+        TRACES_FILE: ${{ inputs.traces }}
+      run: |
+        set -euo pipefail
+        args=(--case "$CASE_FILE")
+        if [ -n "$TRACES_FILE" ]; then
+          args+=(--traces "$TRACES_FILE")
+        fi
+        python -m aischemagate.route_check "${args[@]}"

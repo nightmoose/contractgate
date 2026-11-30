@@ -667,6 +667,7 @@ fn merge_openapi_op(
 fn more_openapi_paths(paths: &mut serde_json::Map<String, Value>) {
     crate::impact::merge_openapi(paths);
     crate::synth_handler::merge_openapi(paths);
+    crate::route_check::merge_openapi(paths);
     let upgrade = crate::plan::payload_storage_upgrade_message();
     let paid = crate::plan::paid_plans_phrase();
     let auth = json!([{"ApiKeyAuth": []}]);

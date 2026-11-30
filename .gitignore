@@ -47,6 +47,9 @@ dashboard/public/llm-sdk-reference.md
 # Python SDK build artifacts — built fresh by release.yml, never committed
 sdks/python/dist/
 
+# Local venv for ad-hoc SDK test runs, not part of the build
+.venv-rc/
+
 # RFC-092 Ralph demo local env / LanceDB
 demo/ralph/.venv/
 demo/ralph/downstream/lancedb_data/
