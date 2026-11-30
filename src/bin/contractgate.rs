@@ -7,8 +7,8 @@
 use clap::{Parser, Subcommand};
 use contractgate::cli::{
     commands::{
-        check_table, deploy, diff, enforce, export, import, infer, pull, push, review, scaffold,
-        synth, test, validate,
+        check_table, deploy, diff, enforce, export, import, infer, pull, push, review, route_check,
+        scaffold, synth, test, validate,
     },
     config::CliConfig,
 };
@@ -141,6 +141,18 @@ enum Cmd {
     ///     --key order_id --execute --conn postgres://localhost/mydb
     #[command(name = "check-table")]
     CheckTable(check_table::CheckTableArgs),
+    /// Repeat-run route check (AISchemaGate): evaluate a recorded agent
+    /// route against a policy across N repeated runs of the same case,
+    /// failing if any run skips a required step or breaks ordering.
+    ///
+    /// Exit codes: 0 = PASS, 1 = FAIL (release-blocking), 2 = the check
+    /// could not run (bad file, network error, 4xx/5xx).
+    ///
+    /// Examples:
+    ///   contractgate route-check --case case.json --traces traces.json --local
+    ///   contractgate route-check --case case.json --traces traces.json --json
+    #[command(name = "route-check")]
+    RouteCheck(route_check::RouteCheckArgs),
     /// Emit the JSON Schema for .contractgate.yml.
     #[command(hide = true)]
     ConfigSchema,
@@ -203,6 +215,15 @@ fn main() {
             import::ImportCmd::Dbt(a) => import::run_dbt(a),
         },
         Cmd::CheckTable(args) => check_table::run(args),
+
+        Cmd::RouteCheck(args) => {
+            let key = if args.local {
+                None
+            } else {
+                Some(require_api_key(&cli.api_key))
+            };
+            route_check::run(args, &cfg, key.as_deref())
+        }
 
         Cmd::ConfigSchema => {
             // Emit a minimal JSON Schema describing .contractgate.yml.

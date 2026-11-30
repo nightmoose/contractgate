@@ -8,6 +8,7 @@ pub mod infer;
 pub mod pull;
 pub mod push;
 pub mod review;
+pub mod route_check;
 pub mod scaffold;
 pub mod synth;
 pub mod test;

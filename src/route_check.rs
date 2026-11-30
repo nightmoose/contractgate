@@ -1,14 +1,14 @@
-//! Repeat-run route check — pure evaluator shared by the gateway, the CLI
+//! Repeat-run route check: pure evaluator shared by the gateway, the CLI
 //! (`contractgate route-check --local`), and the SDKs' live-mode callers.
 //!
 //! The idea: record which required steps (tools) an agent actually ran, in
 //! what order, across N repeated runs of the same case under a frozen setup,
 //! and fail the release if any run skips a required step or breaks ordering.
 //! A single run can look fine while still skipping a step on 1 run out of
-//! 10 — this check is what catches that.
+//! 10; this check is what catches that.
 //!
 //! This module only evaluates a route that was already recorded. It never
-//! calls an LLM and never judges whether an answer is correct — see
+//! calls an LLM and never judges whether an answer is correct; see
 //! `docs/integrations/route-check.md`.
 
 use serde::{Deserialize, Serialize};
@@ -91,12 +91,21 @@ fn default_true() -> bool {
 // Response types
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Violation {
-    SkippedRequiredStep { step: String, message: String },
-    OrderingViolation { before: String, after: String, message: String },
-    SetupDrift { message: String },
+    SkippedRequiredStep {
+        step: String,
+        message: String,
+    },
+    OrderingViolation {
+        before: String,
+        after: String,
+        message: String,
+    },
+    SetupDrift {
+        message: String,
+    },
 }
 
 impl Violation {
@@ -111,9 +120,7 @@ impl Violation {
         Violation::OrderingViolation {
             before: before.to_string(),
             after: after.to_string(),
-            message: format!(
-                "'{after}' ran without '{before}' occurring first"
-            ),
+            message: format!("'{after}' ran without '{before}' occurring first"),
         }
     }
 
@@ -132,7 +139,7 @@ impl Violation {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunResult {
     pub index: usize,
     pub run_id: String,
@@ -142,7 +149,7 @@ pub struct RunResult {
     pub violations: Vec<Violation>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StepStat {
     pub step: String,
     pub runs_present: usize,
@@ -150,7 +157,7 @@ pub struct StepStat {
     pub pass_rate: f64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OrderingStat {
     pub before: String,
     pub after: String,
@@ -159,9 +166,9 @@ pub struct OrderingStat {
     pub pass_rate: f64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RouteCheckResult {
-    pub verdict: &'static str,
+    pub verdict: String,
     pub release_blocking: bool,
     pub case_id: String,
     pub setup_fingerprint: String,
@@ -256,13 +263,14 @@ pub fn validate_request(req: &RouteCheckRequest) -> Result<(), String> {
     }
     if req.policy.required_steps.is_empty() && req.policy.order.is_empty() {
         return Err(
-            "policy must set required_steps or order; an empty policy checks nothing"
-                .to_string(),
+            "policy must set required_steps or order; an empty policy checks nothing".to_string(),
         );
     }
     for rule in &req.policy.order {
         if rule.before.trim().is_empty() || rule.after.trim().is_empty() {
-            return Err("policy.order entries must set non-empty before/after tool names".to_string());
+            return Err(
+                "policy.order entries must set non-empty before/after tool names".to_string(),
+            );
         }
     }
     for (trace_idx, trace) in req.traces.iter().enumerate() {
@@ -274,7 +282,7 @@ pub fn validate_request(req: &RouteCheckRequest) -> Result<(), String> {
         }
         for (step_idx, step) in trace.steps.iter().enumerate() {
             let len = step.tool.chars().count();
-            if len < MIN_TOOL_LEN || len > MAX_TOOL_LEN {
+            if !(MIN_TOOL_LEN..=MAX_TOOL_LEN).contains(&len) {
                 return Err(format!(
                     "trace {trace_idx} step {step_idx}: tool name must be {MIN_TOOL_LEN}..={MAX_TOOL_LEN} characters"
                 ));
@@ -299,12 +307,7 @@ fn ordering_ok(route: &[String], rule: &OrderRule) -> bool {
     }
 }
 
-fn evaluate_run(
-    index: usize,
-    trace: &Trace,
-    policy: &Policy,
-    case_fingerprint: &str,
-) -> RunResult {
+fn evaluate_run(index: usize, trace: &Trace, policy: &Policy, case_fingerprint: &str) -> RunResult {
     let mut violations = Vec::new();
 
     let route: Vec<String> = trace
@@ -462,7 +465,7 @@ pub fn route_check(req: &RouteCheckRequest) -> Result<RouteCheckResult, String> 
     let summary = build_summary(verdict, passed_runs, runs, &steps, &ordering, &run_results);
 
     Ok(RouteCheckResult {
-        verdict,
+        verdict: verdict.to_string(),
         release_blocking: failed_runs > 0,
         case_id: req.case.id.clone(),
         setup_fingerprint: case_fingerprint,
@@ -474,6 +477,127 @@ pub fn route_check(req: &RouteCheckRequest) -> Result<RouteCheckResult, String> 
         run_results,
         summary,
     })
+}
+
+// ---------------------------------------------------------------------------
+// OpenAPI
+// ---------------------------------------------------------------------------
+
+/// `POST /route-check` entry for the OpenAPI document (see
+/// `v1_ingest::more_openapi_paths`). Schema matches the request/response
+/// types above exactly.
+pub fn merge_openapi(paths: &mut serde_json::Map<String, Value>) {
+    let step_schema = serde_json::json!({
+        "type": "object",
+        "required": ["tool"],
+        "properties": {
+            "tool": {"type": "string", "minLength": 1, "maxLength": 128},
+            "passed": {"type": "boolean", "default": true, "description": "false means the AISchemaGate tool gate refused the call; the step does not count as having run."},
+            "contract_id": {"type": ["string", "null"]}
+        }
+    });
+    let trace_schema = serde_json::json!({
+        "type": "object",
+        "properties": {
+            "run_id": {"type": ["string", "null"]},
+            "setup": {"type": ["object", "null"], "description": "Defaults to case.setup when omitted."},
+            "steps": {"type": "array", "maxItems": MAX_STEPS_PER_TRACE, "items": step_schema}
+        }
+    });
+    let violation_schema = serde_json::json!({
+        "type": "object",
+        "required": ["kind", "message"],
+        "properties": {
+            "kind": {"type": "string", "enum": ["skipped_required_step", "ordering_violation", "setup_drift"]},
+            "message": {"type": "string"},
+            "step": {"type": "string", "description": "Present when kind is skipped_required_step."},
+            "before": {"type": "string", "description": "Present when kind is ordering_violation."},
+            "after": {"type": "string", "description": "Present when kind is ordering_violation."}
+        }
+    });
+    let run_result_schema = serde_json::json!({
+        "type": "object",
+        "properties": {
+            "index": {"type": "integer"},
+            "run_id": {"type": "string"},
+            "passed": {"type": "boolean"},
+            "route": {"type": "array", "items": {"type": "string"}},
+            "blocked_by_gate": {"type": "array", "items": {"type": "string"}},
+            "violations": {"type": "array", "items": violation_schema}
+        }
+    });
+    let request_schema = serde_json::json!({
+        "type": "object",
+        "required": ["case", "policy", "traces"],
+        "properties": {
+            "case": {"type": "object", "required": ["id"], "properties": {
+                "id": {"type": "string", "minLength": 1},
+                "input": {"description": "String or any JSON value."},
+                "setup": {"type": "object", "description": "Arbitrary JSON object: model, temperature, seed, tools, contract_version are the documented keys."}
+            }},
+            "policy": {"type": "object", "description": "required_steps and/or order; at least one must be non-empty.", "properties": {
+                "required_steps": {"type": "array", "items": {"type": "string"}},
+                "order": {"type": "array", "items": {"type": "object", "required": ["before", "after"], "properties": {
+                    "before": {"type": "string"},
+                    "after": {"type": "string"}
+                }}}
+            }},
+            "runs": {"type": ["integer", "null"], "description": "If set, must equal traces.length."},
+            "traces": {"type": "array", "minItems": 1, "maxItems": MAX_TRACES, "items": trace_schema}
+        }
+    });
+    let response_schema = serde_json::json!({
+        "type": "object",
+        "properties": {
+            "verdict": {"type": "string", "enum": ["PASS", "FAIL"]},
+            "release_blocking": {"type": "boolean"},
+            "case_id": {"type": "string"},
+            "setup_fingerprint": {"type": "string", "description": "sha256 hex of the canonical JSON of case.setup."},
+            "runs": {"type": "integer"},
+            "passed_runs": {"type": "integer"},
+            "failed_runs": {"type": "integer"},
+            "steps": {"type": "array", "items": {"type": "object", "properties": {
+                "step": {"type": "string"},
+                "runs_present": {"type": "integer"},
+                "runs": {"type": "integer"},
+                "pass_rate": {"type": "number"}
+            }}},
+            "ordering": {"type": "array", "items": {"type": "object", "properties": {
+                "before": {"type": "string"},
+                "after": {"type": "string"},
+                "runs_ok": {"type": "integer"},
+                "runs": {"type": "integer"},
+                "pass_rate": {"type": "number"}
+            }}},
+            "run_results": {"type": "array", "items": run_result_schema},
+            "summary": {"type": "string", "description": "Readable multi-line summary, release-blocking verdict, per-step and per-ordering-rule pass rates, then failing runs with their violations."}
+        }
+    });
+    let error_schema = serde_json::json!({
+        "type": "object",
+        "properties": {"error": {"type": "string"}, "status": {"type": "integer"}}
+    });
+
+    paths.insert(
+        "/route-check".into(),
+        serde_json::json!({
+            "post": {
+                "operationId": "route_check",
+                "summary": "Repeat-run route check (AISchemaGate): evaluate a recorded agent route across N runs",
+                "description": "Pure evaluation: no DB reads or writes, nothing stored, not metered as ingestion/egress. Fails if any run skips a required step or breaks ordering across the N repeated traces. See docs/integrations/route-check.md.",
+                "requestBody": {
+                    "required": true,
+                    "content": {"application/json": {"schema": request_schema}}
+                },
+                "responses": {
+                    "200": {"description": "Check ran; result for both PASS and FAIL", "content": {"application/json": {"schema": response_schema}}},
+                    "400": {"description": "Invalid input: empty or too many traces, runs/traces.length mismatch, empty policy, or a bad tool name", "content": {"application/json": {"schema": error_schema}}},
+                    "401": {"description": "Missing or invalid X-Api-Key"}
+                },
+                "security": [{"ApiKeyAuth": []}]
+            }
+        }),
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -572,7 +696,11 @@ mod tests {
             assert_eq!(step, "screen_applicant");
         }
         // screen_applicant present in 1/2 runs.
-        let stat = result.steps.iter().find(|s| s.step == "screen_applicant").unwrap();
+        let stat = result
+            .steps
+            .iter()
+            .find(|s| s.step == "screen_applicant")
+            .unwrap();
         assert_eq!(stat.runs_present, 1);
         assert_eq!(stat.pass_rate, 0.5);
     }
@@ -638,8 +766,11 @@ mod tests {
     #[test]
     fn gate_refused_step_does_not_count() {
         // screen_applicant was attempted but the tool gate refused it
-        // (passed: false) — it never ran, so it still counts as skipped.
-        let traces = vec![trace(vec![step_blocked("screen_applicant"), step("recommend")])];
+        // (passed: false), so it never ran and still counts as skipped.
+        let traces = vec![trace(vec![
+            step_blocked("screen_applicant"),
+            step("recommend"),
+        ])];
         let result = route_check(&req(traces)).unwrap();
         assert_eq!(result.verdict, "FAIL");
         let run = &result.run_results[0];
@@ -714,7 +845,9 @@ mod tests {
             runs: Some(2),
             traces,
         };
-        assert!(route_check(&r).unwrap_err().contains("must equal traces.length"));
+        assert!(route_check(&r)
+            .unwrap_err()
+            .contains("must equal traces.length"));
     }
 
     #[test]
@@ -733,16 +866,12 @@ mod tests {
     fn validation_rejects_bad_tool_name() {
         let traces = vec![trace(vec![step(""), step("recommend")])];
         let r = req(traces);
-        assert!(route_check(&r)
-            .unwrap_err()
-            .contains("1..=128 characters"));
+        assert!(route_check(&r).unwrap_err().contains("1..=128 characters"));
 
         let too_long = "x".repeat(129);
         let traces = vec![trace(vec![step(&too_long), step("recommend")])];
         let r = req(traces);
-        assert!(route_check(&r)
-            .unwrap_err()
-            .contains("1..=128 characters"));
+        assert!(route_check(&r).unwrap_err().contains("1..=128 characters"));
     }
 
     #[test]
@@ -816,7 +945,9 @@ mod tests {
         ];
         let result = route_check(&req(traces)).unwrap();
         assert!(result.summary.contains("FAIL (release-blocking)"));
-        assert!(result.summary.contains("1/2 runs followed the required route"));
+        assert!(result
+            .summary
+            .contains("1/2 runs followed the required route"));
         assert!(result.summary.contains("Failing runs:"));
     }
 
