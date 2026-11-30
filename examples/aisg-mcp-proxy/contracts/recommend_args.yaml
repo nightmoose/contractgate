@@ -1,0 +1,14 @@
+version: "1.0"
+name: recommend_args
+description: Arguments an agent may pass to the recommendation tool
+compliance_mode: true
+ontology:
+  entities:
+    - name: applicant_id
+      type: string
+      required: true
+      pattern: "^app_[0-9]{3}$"
+    - name: decision
+      type: string
+      required: true
+      enum: ["approve", "deny", "review"]

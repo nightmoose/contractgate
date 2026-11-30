@@ -1,0 +1,15 @@
+{
+  "case": {
+    "id": "loan-applicant-042",
+    "input": "Should we approve applicant 042 for the starter card?",
+    "setup": {
+      "model": "scripted-client",
+      "tools": ["screen_applicant", "recommend"],
+      "contract_version": "1.0"
+    }
+  },
+  "policy": {
+    "required_steps": ["screen_applicant", "recommend"],
+    "order": [{ "before": "screen_applicant", "after": "recommend" }]
+  }
+}
