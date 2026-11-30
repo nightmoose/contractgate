@@ -419,6 +419,7 @@ Said plainly, so you can place it correctly in your stack.
 
 ## See also
 
+- [Repeat-run route check](route-check.md): rerun a case N times and fail the release if any run skipped a required tool or broke step ordering
 - [LangGraph tool-call gate](langgraph-tool-gate.md), [OpenAI, Anthropic, Pydantic, Instructor](openai-anthropic-structured-output.md), [Vercel AI SDK](vercel-ai-sdk.md)
 - [LLM output validation playbook](../llm-output-validation.md), [LLMGate reference](../llm-sdk-reference.md)
 - [Egress validation reference](../egress-validation-reference.md), [PII masking and leakage guard](../pii-masking-reference.md)

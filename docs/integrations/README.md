@@ -10,6 +10,7 @@ Copy-paste guides for the two products that share this gateway:
 | [Vercel AI SDK](vercel-ai-sdk.md) | `LanguageModelV4Middleware` / `wrapGenerate`, structured output, bounded auto-repair |
 | [OpenAI, Anthropic, Pydantic, Instructor](openai-anthropic-structured-output.md) | Semantic value drift that JSON Schema accepts |
 | [Gate an agent's tools](gate-agent-tools.md) | Start here for agents: arguments and results against a contract, `synth --invalid` negative tests, HTTP, SDKs, MCP, and what the gate is not |
+| [Repeat-run route check](route-check.md) | Rerun a case N times and fail the release if any run skipped a required tool or broke step ordering |
 | [LangGraph tool-call gate](langgraph-tool-gate.md) | `compliance_mode: true` on tool arguments and state transitions |
 | [LangChain, LlamaIndex, Instructor](python-framework-adapters.md) | Python output parsers and a before-Pydantic Instructor hook |
 

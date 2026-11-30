@@ -1,0 +1,72 @@
+[
+  {
+    "run_id": "run-01",
+    "steps": [
+      {"tool": "screen_applicant", "contract_id": "screen-applicant-args"},
+      {"tool": "recommend", "contract_id": "recommend-args"}
+    ]
+  },
+  {
+    "run_id": "run-02",
+    "steps": [
+      {"tool": "screen_applicant", "contract_id": "screen-applicant-args"},
+      {"tool": "recommend", "contract_id": "recommend-args"}
+    ]
+  },
+  {
+    "run_id": "run-03",
+    "steps": [
+      {"tool": "screen_applicant", "contract_id": "screen-applicant-args"},
+      {"tool": "recommend", "contract_id": "recommend-args"}
+    ]
+  },
+  {
+    "run_id": "run-04",
+    "steps": [
+      {"tool": "screen_applicant", "contract_id": "screen-applicant-args"},
+      {"tool": "recommend", "contract_id": "recommend-args"}
+    ]
+  },
+  {
+    "run_id": "run-05",
+    "steps": [
+      {"tool": "screen_applicant", "contract_id": "screen-applicant-args"},
+      {"tool": "recommend", "contract_id": "recommend-args"}
+    ]
+  },
+  {
+    "run_id": "run-06",
+    "steps": [
+      {"tool": "screen_applicant", "contract_id": "screen-applicant-args"},
+      {"tool": "recommend", "contract_id": "recommend-args"}
+    ]
+  },
+  {
+    "run_id": "run-07",
+    "steps": [
+      {"tool": "screen_applicant", "contract_id": "screen-applicant-args"},
+      {"tool": "recommend", "contract_id": "recommend-args"}
+    ]
+  },
+  {
+    "run_id": "run-08",
+    "steps": [
+      {"tool": "screen_applicant", "contract_id": "screen-applicant-args"},
+      {"tool": "recommend", "contract_id": "recommend-args"}
+    ]
+  },
+  {
+    "run_id": "run-09",
+    "steps": [
+      {"tool": "screen_applicant", "contract_id": "screen-applicant-args"},
+      {"tool": "recommend", "contract_id": "recommend-args"}
+    ]
+  },
+  {
+    "run_id": "run-10",
+    "steps": [
+      {"tool": "screen_applicant", "contract_id": "screen-applicant-args"},
+      {"tool": "recommend", "contract_id": "recommend-args"}
+    ]
+  }
+]

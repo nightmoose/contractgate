@@ -1361,7 +1361,7 @@ async fn global_stats_handler(
 // Repeat-run route check (AISchemaGate)
 // ---------------------------------------------------------------------------
 
-/// `POST /route-check` — evaluate a recorded agent route against a policy
+/// `POST /route-check`: evaluate a recorded agent route against a policy
 /// across N repeated runs. Pure: no DB reads or writes, nothing stored,
 /// nothing metered as an ingestion or egress event. The request body carries
 /// everything the check needs; `route_check::route_check` is the single

@@ -71,6 +71,18 @@ const DOCS = [
     pills: ["Connector SDK", "paid or self-hosted", "keys not stored", "paused on create"],
     cta: "Read the Fivetran guide →",
   },
+  {
+    external: false,
+    href: "/docs/route-check",
+    icon: "🔁",
+    title: "Repeat-run route check",
+    badge: "AISchemaGate",
+    badgeColor: "text-cyan-400 bg-cyan-900/30 border-cyan-700/40",
+    description:
+      "Rerun an agent case N times under a frozen setup and fail the release if any run skipped a required tool or broke step ordering, even when every run's final answer still looked fine.",
+    pills: ["POST /route-check", "Python + TS SDKs", "CLI --local", "GitHub Action"],
+    cta: "Read the route check guide →",
+  },
 ];
 
 export default function DocsIndexPage() {
