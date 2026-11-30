@@ -2,6 +2,19 @@
 
 All notable changes to the `aischemagate` Python package.
 
+## Unreleased
+
+- `aischemagate.route_check`: repeat-run route check. `route_check()` posts a
+  case/policy/traces payload to `POST /route-check` and returns a
+  `RouteCheckResult`. `RouteRecorder` records one run's steps, including
+  `gate()`, which runs the existing `LLMGate.validate_only` tool gate and
+  records `passed`/`contract_id` from its verdict while returning the gate
+  result unchanged. `run_route_check()` drives a caller-supplied `run_once`
+  N times (live mode; the SDK never calls an LLM itself). Also runnable as
+  `python -m aischemagate.route_check --case case.json --traces traces.json
+  [--json]`, exit codes 0 (PASS), 1 (FAIL, release-blocking), 2 (could not
+  run).
+
 ## 0.5.0 — 2026-10-28
 
 Optional framework adapters. The base install still does not import them.
