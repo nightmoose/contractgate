@@ -10,6 +10,7 @@ const DOC_PAGES = [
   "/docs/kafka-connect",
   "/docs/fivetran",
   "/docs/route-check",
+  "/docs/mcp-proxy",
 ];
 
 // Agent-facing markdown served from public/ (and /catalog.md, generated).
