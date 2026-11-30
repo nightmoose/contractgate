@@ -1,0 +1,17 @@
+version: "1.0"
+name: recommend_result
+description: What the recommendation tool may hand back to the agent
+egress_leakage_mode: strip
+ontology:
+  entities:
+    - name: applicant_id
+      type: string
+      required: true
+      pattern: "^app_[0-9]{3}$"
+    - name: decision
+      type: string
+      required: true
+      enum: ["approve", "deny", "review"]
+    - name: reason
+      type: string
+      required: true

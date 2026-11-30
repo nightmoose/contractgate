@@ -83,6 +83,18 @@ const DOCS = [
     pills: ["POST /route-check", "Python + TS SDKs", "CLI --local", "GitHub Action"],
     cta: "Read the route check guide →",
   },
+  {
+    external: false,
+    href: "/docs/mcp-proxy",
+    icon: "🧰",
+    title: "MCP proxy",
+    badge: "example",
+    badgeColor: "text-cyan-400 bg-cyan-900/30 border-cyan-700/40",
+    description:
+      "A documented example of a local proxy in front of your other MCP tool servers, gating every tools/call's arguments and result against an AISchemaGate contract so the model cannot skip the check.",
+    pills: ["stdio only", "sandboxed", "writes route-check traces", "not a hosted gateway"],
+    cta: "Read the MCP proxy guide →",
+  },
 ];
 
 export default function DocsIndexPage() {

@@ -120,6 +120,7 @@ them by name only.
 | 118 | [Synthetic data v1.1 and cross-field rules](rfcs/118-synthetic-data-v1-1.md) | Accepted |
 | 119 | [Batch SQL: dbt test export and check-table](rfcs/119-batch-sql-contracts.md) | Accepted |
 | 120 | [dbt YAML import and export](rfcs/120-dbt-yaml-converter.md) | Accepted |
+| 121 | [AISchemaGate MCP proxy demo](rfcs/121-aisg-mcp-proxy-demo.md) | Shipped (example) |
 
 ---
 
@@ -136,6 +137,8 @@ them by name only.
 | **Superseded** | Replaced by a later RFC listed in the notes column; kept for design context. |
 
 ---
+
+*2026-11-30: RFC-121: `examples/aisg-mcp-proxy`, a documented example (not a hosted service) that puts the existing AISchemaGate tool gate at the protocol layer: a local proxy that is the only MCP server an agent host sees, gating every `tools/call`'s arguments and result against a contract before forwarding either direction, and writing a trace in the exact `POST /route-check` schema. Stdio only in v1, `tmcp` stack pinned to the same versions `mcp/` already uses, no `@modelcontextprotocol/*`. No engine, SDK, or official-MCP-server change. See `docs/integrations/mcp-proxy.md`.*
 
 *2026-11-27: ODCS property names are literal columns. `contractgate synth` on a contract whose fields are `Amount [A]`, `Rate.x`, and `plain` writes those three columns. A dotted name is no longer split into a nested object, so a number field is never emitted as `{}`. Native nested paths such as `customer.address.city` are unchanged. `--schema-object` no longer repeats the note about the other schema objects. `contractgate --version` is the crate version, now 0.4.3. `contractgate synth --synth-config FILE` reads per-field generation hints (distribution, and for strings prefix, suffix, and pattern) that override in-contract hints. Contract min, max, enum, format, and pattern rules still win. No migration. See `docs/synthetic-data-reference.md` and `docs/odcs/using-odcs-directly.md`.*
 

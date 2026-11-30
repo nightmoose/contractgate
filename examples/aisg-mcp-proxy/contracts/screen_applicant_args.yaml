@@ -1,0 +1,10 @@
+version: "1.0"
+name: screen_applicant_args
+description: Arguments an agent may pass to the loan screening tool
+compliance_mode: true
+ontology:
+  entities:
+    - name: applicant_id
+      type: string
+      required: true
+      pattern: "^app_[0-9]{3}$"
