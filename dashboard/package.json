@@ -31,7 +31,8 @@
   "overrides": {
     "next": {
       "postcss": "^8.5.9"
-    }
+    },
+    "minimatch@10": "11.0.10"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.7",
