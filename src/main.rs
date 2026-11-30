@@ -45,8 +45,8 @@ use uuid::Uuid;
 // existing submodules that refer to `crate::contract` / `crate::validation`
 // continue to resolve unchanged.
 pub use contractgate::{
-    contract, contract_diff, dbt_export, dbt_yaml, drop_mode, payload_redaction, sql_dialect,
-    transform, validation,
+    contract, contract_diff, dbt_export, dbt_yaml, drop_mode, payload_redaction, route_check,
+    sql_dialect, transform, validation,
 };
 
 mod api_key_auth;
@@ -1358,6 +1358,22 @@ async fn global_stats_handler(
 }
 
 // ---------------------------------------------------------------------------
+// Repeat-run route check (AISchemaGate)
+// ---------------------------------------------------------------------------
+
+/// `POST /route-check` — evaluate a recorded agent route against a policy
+/// across N repeated runs. Pure: no DB reads or writes, nothing stored,
+/// nothing metered as an ingestion or egress event. The request body carries
+/// everything the check needs; `route_check::route_check` is the single
+/// source of truth for the evaluation. See `docs/integrations/route-check.md`.
+async fn route_check_handler(
+    Json(body): Json<route_check::RouteCheckRequest>,
+) -> AppResult<Json<route_check::RouteCheckResult>> {
+    let result = route_check::route_check(&body).map_err(AppError::BadRequest)?;
+    Ok(Json(result))
+}
+
+// ---------------------------------------------------------------------------
 // Health / readiness probes
 // ---------------------------------------------------------------------------
 
@@ -2312,6 +2328,9 @@ fn build_router(state: Arc<AppState>) -> Router {
         // Egress validation (RFC-029) — same @version suffix convention.
         // User-facing path: "/egress/{contract_id}" (Axum parameter is raw_id).
         .route("/egress/{raw_id}", post(egress::egress_handler))
+        // Repeat-run route check: evaluate a recorded agent route across N
+        // runs. Pure evaluation, no contract lookup, same auth as egress.
+        .route("/route-check", post(route_check_handler))
         // Provider scorecard (RFC-031) — keyed by provider source name.
         .route("/scorecard/{source}", get(scorecard::scorecard_handler))
         .route("/scorecard/{source}/drift", get(scorecard::drift_handler))

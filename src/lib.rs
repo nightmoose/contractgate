@@ -27,6 +27,7 @@ pub mod payload_redaction;
 pub mod rate_limit;
 pub mod request_limits;
 pub mod review;
+pub mod route_check;
 pub mod scaffold;
 pub mod sql_dialect;
 pub mod synth;
