@@ -157,9 +157,10 @@ pub async fn verify_supabase_jwt(
         if let Some(secret) = hs256_secret {
             let mut validation = Validation::new(Algorithm::HS256);
             validation.validate_aud = false;
-            let data =
-                decode::<SupabaseClaims>(token, &DecodingKey::from_secret(secret), &validation)
-                    .map_err(|e| JwtAuthError::InvalidToken(e.to_string()))?;
+            let decoding_key = DecodingKey::from_secret(secret)
+                .map_err(|e| JwtAuthError::InvalidToken(e.to_string()))?;
+            let data = decode::<SupabaseClaims>(token, &decoding_key, &validation)
+                .map_err(|e| JwtAuthError::InvalidToken(e.to_string()))?;
             return finish_verified(data.claims, db).await;
         }
     }
