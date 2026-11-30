@@ -39,4 +39,22 @@ export type {
   SemanticViolationKind,
 } from './ai.js';
 
+export { RouteRecorder, routeCheck, runRouteCheck } from './route-check.js';
+export type {
+  RouteCheckCase,
+  RouteCheckOptions,
+  RouteCheckOrderRule,
+  RouteCheckOrderingStat,
+  RouteCheckPolicy,
+  RouteCheckResponse,
+  RouteCheckRunResult,
+  RouteCheckStep,
+  RouteCheckStepStat,
+  RouteCheckTrace,
+  RouteCheckViolation,
+  RouteRecorderOptions,
+  RunOnce,
+  RunRouteCheckOptions,
+} from './route-check.js';
+
 export const AISCHEMAGATE_VERSION = '0.4.1';

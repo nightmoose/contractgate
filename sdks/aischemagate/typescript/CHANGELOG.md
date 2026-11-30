@@ -2,6 +2,17 @@
 
 All notable changes to `@nightmoose/aischemagate`.
 
+## Unreleased
+
+- `routeCheck()`, `RouteRecorder`, and `runRouteCheck()`: repeat-run route
+  check. `routeCheck({apiKey, baseUrl, case, policy, traces, runs})` posts
+  to `POST /route-check` and returns the result. `RouteRecorder` records one
+  run's steps, including `gate()`, which runs the existing
+  `LLMGate.validateOnly` tool gate and records `passed` from its verdict
+  while returning the gate result unchanged; `trace()` builds the wire
+  trace. `runRouteCheck()` drives a caller-supplied `runOnce` N times (live
+  mode; the SDK never calls an LLM itself).
+
 ## 0.4.1 — 2026-10-28
 
 Requires `@nightmoose/contractgate-sdk >= 0.4.1`.

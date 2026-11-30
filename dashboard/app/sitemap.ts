@@ -9,6 +9,7 @@ const DOC_PAGES = [
   "/docs/python-sdk",
   "/docs/kafka-connect",
   "/docs/fivetran",
+  "/docs/route-check",
 ];
 
 // Agent-facing markdown served from public/ (and /catalog.md, generated).

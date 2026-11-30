@@ -1,0 +1,30 @@
+# Copy to your repo as .github/workflows/route-check.yml
+#
+# Reruns the screening-before-recommendation case 10 times and fails the
+# job if any run skipped the required tool or broke step ordering, even
+# when every run's final answer still looked fine.
+#
+# Pin the action to a commit SHA in production instead of @main.
+
+name: route-check
+
+on:
+  pull_request:
+    paths:
+      - "examples/aisg-route-check/**"
+  push:
+    branches:
+      - main
+    paths:
+      - "examples/aisg-route-check/**"
+
+jobs:
+  route-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: nightmoose/contractgate/actions/route-check@main
+        with:
+          case: examples/aisg-route-check/case.json
+          traces: examples/aisg-route-check/traces-pass.json
+          api-key: ${{ secrets.AISCHEMAGATE_API_KEY }}

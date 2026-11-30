@@ -56,6 +56,13 @@ from contractgate.llm import (
     extract_json,
 )
 
+from aischemagate.route_check import (
+    RouteCheckResult,
+    RouteRecorder,
+    route_check,
+    run_route_check,
+)
+
 __version__ = "0.5.0"
 __contractgate_version__ = _contractgate_version
 
@@ -107,4 +114,9 @@ __all__ = [
     "LLMResponseError",
     "extract_json",
     "MAX_RETRIES_CAP",
+    # Repeat-run route check
+    "route_check",
+    "RouteCheckResult",
+    "RouteRecorder",
+    "run_route_check",
 ]
