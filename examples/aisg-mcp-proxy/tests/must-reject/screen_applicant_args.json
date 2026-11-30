@@ -1,0 +1,5 @@
+[
+  {"applicant_id": "app_042", "debug": true},
+  {"applicant_id": "app_001; DROP TABLE applicants"},
+  {"applicant_id": "../../etc/passwd"}
+]
