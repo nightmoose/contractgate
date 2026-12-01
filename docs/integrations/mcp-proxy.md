@@ -72,7 +72,7 @@ traces:
 - `servers[].command` / `args` / `cwd` / `env`: the exact child process the
   proxy may spawn. `command` must be a real executable, not a shell
   string: `sh -c "..."`, `bash -c "..."`, and similar are rejected when the
-  config is parsed, not at call time. No `url`, no SSE transport — v1
+  config is parsed, not at call time. No `url`, no SSE transport: v1
   supports stdio downstream servers only.
 - `servers[].tools`: the tools this server is allowed to serve. The
   allowlist the agent actually sees is this list intersected with what the
@@ -93,7 +93,7 @@ without writing an audit or quarantine row).
   `{"tool": "...", "passed": false, "contract_id": "..."}`. The downstream
   server is never called.
 - **Result refused.** The tool already ran by the time this is known, so
-  the step stays `passed: true` — the call happened. The agent gets a tool
+  the step stays `passed: true`: the call happened. The agent gets a tool
   error naming the violations and never sees the raw result. This is not a
   separate route-check event; recording it as `passed: false` would
   misreport a call that did happen as one that did not.
@@ -138,7 +138,7 @@ session.
   DataContractGate / AISchemaGate API tools an agent may *choose* to call.
   This proxy sits in front of *other* MCP tool servers instead, so the
   model cannot choose to skip the check. Point a host's `mcpServers` config
-  at one or the other for different reasons — not both pointed at the same
+  at one or the other for different reasons, not both pointed at the same
   downstream tools.
 - **Top-level fields only, same as the gate it wraps.** `compliance_mode`,
   `transform`, and `egress_leakage_mode` apply to top-level fields of each

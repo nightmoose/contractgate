@@ -81,7 +81,7 @@ a downstream MCP tool server (the example's own mock server, or yours)
         </li>
         <li>
           <strong>Result refused.</strong> The tool already ran, so the step stays{" "}
-          <code className="text-slate-200">passed: true</code> — the call happened. The agent gets
+          <code className="text-slate-200">passed: true</code>: the call happened. The agent gets
           a tool error naming the violations and never sees the raw result.
         </li>
         <li>

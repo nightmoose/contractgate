@@ -23,11 +23,13 @@
 //!
 //! 1. Extract `ValidatedKey` — populated by `require_api_key` middleware.
 //! 2. Rate-limit check.  Fail fast with 429 if exhausted.
-//! 3. Idempotency-Key header: hit → return cached; conflict → 422.
-//! 4. Read raw body bytes (10 MB limit already enforced by middleware layer).
-//! 5. Parse body: JSON array / single object / NDJSON.
-//! 6. Per-event 1 MB size check.  Batch count ≤ 1 000 check.
-//! 7. Load contract identity + check key scope.
+//! 3. Load contract identity + check key scope (404 / 401). CL-33: this runs
+//!    *before* the idempotency-key lookup below, so a cached HIT or Conflict
+//!    is never served to a caller who doesn't own the contract.
+//! 4. Idempotency-Key header: hit → return cached; conflict → 422.
+//! 5. Read raw body bytes (10 MB limit already enforced by middleware layer).
+//! 6. Parse body: JSON array / single object / NDJSON.
+//! 7. Per-event 1 MB size check.  Batch count ≤ 1 000 check.
 //! 8. Resolve version (`?version=` or latest stable).
 //! 9. Parallel validation (rayon in `spawn_blocking`).
 //! 10. RFC-004 PII transforms.
@@ -668,6 +670,7 @@ fn more_openapi_paths(paths: &mut serde_json::Map<String, Value>) {
     crate::impact::merge_openapi(paths);
     crate::synth_handler::merge_openapi(paths);
     crate::route_check::merge_openapi(paths);
+    crate::contract_search::merge_openapi(paths);
     let upgrade = crate::plan::payload_storage_upgrade_message();
     let paid = crate::plan::paid_plans_phrase();
     let auth = json!([{"ApiKeyAuth": []}]);
@@ -1664,7 +1667,24 @@ pub async fn v1_ingest_handler(
             .into_response());
     }
 
-    // --- 3. Idempotency-Key lookup -----------------------------------------
+    // --- 3. Load contract identity + scope check --------------------------
+    // RFC-074: org-scoped identity load (404 if the caller's org doesn't own
+    // it) closes the cross-tenant write hole; RFC-065 per-key allow-list still
+    // applies on top. CL-33: this runs *before* the idempotency-key lookup
+    // below — a cached HIT or Conflict response must never be served to a
+    // caller who doesn't own this contract, so ownership has to be settled
+    // before any early return that depends on a stored idempotency row.
+    let identity: ContractIdentity =
+        storage::get_contract_identity(&state.db, contract_id, org_id).await?;
+
+    // API key contract-scope enforcement (RFC-065 shared helper).
+    if let Some(Extension(ref k)) = key_ext {
+        if !k.permits_contract(contract_id) {
+            return Err(AppError::Unauthorized);
+        }
+    }
+
+    // --- 4. Idempotency-Key lookup -----------------------------------------
     let idem_key = headers
         .get("idempotency-key")
         .and_then(|v| v.to_str().ok())
@@ -1689,7 +1709,7 @@ pub async fn v1_ingest_handler(
     let body_hash = idempotency::body_hash(&body);
 
     if let Some(ref key) = idem_key {
-        match idempotency::lookup(&state.db, key, contract_id, &body_hash).await {
+        match idempotency::lookup(&state.db, key, contract_id, org_id, &body_hash).await {
             Ok(idempotency::IdempotencyLookup::Hit {
                 status_code,
                 response,
@@ -1726,7 +1746,7 @@ pub async fn v1_ingest_handler(
         }
     }
 
-    // --- 4. Parse body (body-size limit already enforced by middleware) ----
+    // --- 5. Parse body (body-size limit already enforced by middleware) ----
     let content_type = headers
         .get("content-type")
         .and_then(|v| v.to_str().ok())
@@ -1734,12 +1754,12 @@ pub async fn v1_ingest_handler(
 
     let events = parse_body(content_type, &body)?;
 
-    // --- 5. Per-event size check (JSON path only — NDJSON checked inline) --
+    // --- 6. Per-event size check (JSON path only — NDJSON checked inline) --
     if !content_type.contains("application/x-ndjson") {
         check_event_sizes(&events)?;
     }
 
-    // --- 6. Batch count check ---------------------------------------------
+    // --- 7. Batch count check ---------------------------------------------
     if events.is_empty() {
         return Err(AppError::BadRequest("Empty event batch".into()));
     }
@@ -1751,24 +1771,10 @@ pub async fn v1_ingest_handler(
         )));
     }
 
-    // --- 6b. RFC-083 Phase 2: plan monthly event cap ----------------------
+    // --- 7b. RFC-083 Phase 2: plan monthly event cap ----------------------
     // dry_run is not billable — over-cap orgs may still validate.
     if !query.dry_run {
         crate::metering::enforce_plan_limit(&state.db, org_id, state.self_hosted).await?;
-    }
-
-    // --- 7. Load contract identity + scope check --------------------------
-    // RFC-074: org-scoped identity load (404 if the caller's org doesn't own
-    // it) closes the cross-tenant write hole; RFC-065 per-key allow-list still
-    // applies on top.
-    let identity: ContractIdentity =
-        storage::get_contract_identity(&state.db, contract_id, org_id).await?;
-
-    // API key contract-scope enforcement (RFC-065 shared helper).
-    if let Some(Extension(ref k)) = key_ext {
-        if !k.permits_contract(contract_id) {
-            return Err(AppError::Unauthorized);
-        }
     }
 
     // --- 8. Resolve version -----------------------------------------------
@@ -2213,6 +2219,7 @@ pub async fn v1_ingest_handler(
                     &db,
                     &key_owned,
                     contract_id,
+                    org_id,
                     &hash_owned,
                     status_u16,
                     &resp_clone,
@@ -3237,5 +3244,315 @@ mod tests {
             i += 1;
         }
         found
+    }
+}
+
+// ---------------------------------------------------------------------------
+// CL-33: idempotency org-scope tests.
+//
+// These call `v1_ingest_handler` directly (bypassing the router and the
+// `require_api_key` middleware) with a hand-built `ValidatedKey`, so each
+// test controls exactly which org the caller belongs to. Require a live,
+// migrated-through-056 Postgres — not staging/production credentials. Run
+// with:
+//   DATABASE_URL=postgres://... cargo test --bin contractgate-server \
+//     idempotency_ -- --ignored --include-ignored --test-threads=1
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod idempotency_org_scope {
+    use super::*;
+    use std::time::Duration;
+
+    const SETUP_ERR: &str =
+        "DATABASE_URL must be set (any Postgres migrated through 056; not staging)";
+
+    async fn seed_org(pool: &sqlx::PgPool, org_id: Uuid, slug: &str) {
+        sqlx::query("INSERT INTO orgs (id, name, slug) VALUES ($1, $2, $3)")
+            .bind(org_id)
+            .bind("idempotency org-scope test org")
+            .bind(format!("{slug}-{}", org_id.simple()))
+            .execute(pool)
+            .await
+            .expect("seed org");
+    }
+
+    /// One stable contract with a single required `id` string field, owned
+    /// by `org_id`.
+    async fn seed_stable_contract(pool: &sqlx::PgPool, org_id: Uuid, slug: &str) -> Uuid {
+        seed_org(pool, org_id, slug).await;
+
+        let yaml = r#"
+version: "1.0"
+name: "idempotency_org_scope_contract"
+description: "CL-33 idempotency org-scope test"
+ontology:
+  entities:
+    - name: id
+      type: string
+      required: true
+glossary: []
+metrics: []
+"#;
+        let (identity, _) = storage::create_contract(
+            pool,
+            "idempotency_org_scope_contract",
+            None,
+            yaml,
+            Default::default(),
+            Some(org_id),
+        )
+        .await
+        .expect("create contract");
+
+        storage::promote_version(pool, identity.id, "1.0.0", Some(org_id))
+            .await
+            .expect("promote to stable");
+
+        identity.id
+    }
+
+    fn validated_key(org_id: Uuid) -> ValidatedKey {
+        ValidatedKey {
+            api_key_id: Uuid::new_v4(),
+            user_id: Uuid::new_v4(),
+            org_id,
+            allowed_contract_ids: None,
+            rate_limit_rps: None,
+            rate_limit_burst: None,
+        }
+    }
+
+    fn ingest_headers(idem_key: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("content-type", "application/json".parse().unwrap());
+        headers.insert("idempotency-key", idem_key.parse().unwrap());
+        headers
+    }
+
+    fn empty_query() -> V1IngestQuery {
+        V1IngestQuery {
+            version: None,
+            dry_run: false,
+            atomic: false,
+            on_fail: None,
+            batch_id: None,
+            run_id: None,
+        }
+    }
+
+    async fn call_ingest(
+        state: &Arc<crate::AppState>,
+        contract_id: Uuid,
+        key: ValidatedKey,
+        idem_key: &str,
+        body: &Value,
+    ) -> AppResult<Response> {
+        v1_ingest_handler(
+            State(Arc::clone(state)),
+            Path(contract_id.to_string()),
+            Query(empty_query()),
+            ingest_headers(idem_key),
+            Some(Extension(key)),
+            None,
+            Bytes::from(serde_json::to_vec(body).unwrap()),
+        )
+        .await
+    }
+
+    async fn cleanup(pool: &sqlx::PgPool, contract_id: Uuid, orgs: &[Uuid]) {
+        let _ = sqlx::query("DELETE FROM idempotency_keys WHERE contract_id = $1")
+            .bind(contract_id)
+            .execute(pool)
+            .await;
+        let _ = sqlx::query("DELETE FROM contracts WHERE id = $1")
+            .bind(contract_id)
+            .execute(pool)
+            .await;
+        let _ = sqlx::query("DELETE FROM orgs WHERE id = ANY($1)")
+            .bind(orgs)
+            .execute(pool)
+            .await;
+    }
+
+    /// Same-tenant replay: first ingest stores the row; a second request with
+    /// the same key, contract, and body returns the cached response with
+    /// `X-Idempotency-Replay: true`.
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Supabase/Postgres instance"]
+    async fn same_tenant_replay_returns_cached_response() {
+        let db_url = std::env::var("DATABASE_URL").expect(SETUP_ERR);
+        let pool = sqlx::PgPool::connect(&db_url).await.unwrap();
+        let org_a = Uuid::new_v4();
+        let contract_id = seed_stable_contract(&pool, org_a, "idem-replay-a").await;
+        let state = Arc::new(crate::AppState::new(pool.clone(), false, None, None));
+
+        let idem_key = format!("replay-{}", Uuid::new_v4());
+        let body = json!([{"id": "evt-1"}]);
+
+        let first = call_ingest(&state, contract_id, validated_key(org_a), &idem_key, &body)
+            .await
+            .expect("first request should succeed");
+        assert_eq!(first.status(), StatusCode::OK);
+        assert!(
+            first.headers().get("x-idempotency-replay").is_none(),
+            "first request must not be marked as a replay"
+        );
+
+        // The store is fire-and-forget (tokio::spawn); give it a moment to land.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        let second = call_ingest(&state, contract_id, validated_key(org_a), &idem_key, &body)
+            .await
+            .expect("same-tenant replay should succeed");
+        assert_eq!(second.status(), StatusCode::OK);
+        assert_eq!(
+            second
+                .headers()
+                .get("x-idempotency-replay")
+                .and_then(|v| v.to_str().ok()),
+            Some("true"),
+            "same-tenant replay must be served from cache"
+        );
+
+        cleanup(&pool, contract_id, &[org_a]).await;
+    }
+
+    /// Cross-tenant replay: a second org's API key presenting the victim
+    /// org's cached (Idempotency-Key, contract_id, body) must fail closed on
+    /// ownership (404) rather than return the cached body.
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Supabase/Postgres instance"]
+    async fn cross_tenant_replay_is_rejected_not_leaked() {
+        let db_url = std::env::var("DATABASE_URL").expect(SETUP_ERR);
+        let pool = sqlx::PgPool::connect(&db_url).await.unwrap();
+        let org_victim = Uuid::new_v4();
+        let org_attacker = Uuid::new_v4();
+        let contract_id = seed_stable_contract(&pool, org_victim, "idem-cross-replay-v").await;
+        seed_org(&pool, org_attacker, "idem-cross-replay-a").await;
+        let state = Arc::new(crate::AppState::new(pool.clone(), false, None, None));
+
+        let idem_key = format!("cross-replay-{}", Uuid::new_v4());
+        let body = json!([{"id": "victim-evt"}]);
+
+        let first = call_ingest(
+            &state,
+            contract_id,
+            validated_key(org_victim),
+            &idem_key,
+            &body,
+        )
+        .await
+        .expect("victim request should succeed");
+        assert_eq!(first.status(), StatusCode::OK);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        // Attacker: foreign key, victim's contract_id, same idempotency key
+        // and body as the victim's stored request.
+        let attacker_result = call_ingest(
+            &state,
+            contract_id,
+            validated_key(org_attacker),
+            &idem_key,
+            &body,
+        )
+        .await;
+
+        match attacker_result {
+            Err(AppError::ContractNotFound(id)) => assert_eq!(id, contract_id),
+            Ok(resp) => panic!(
+                "cross-tenant replay must 404 on ownership, not return a response (got {})",
+                resp.status()
+            ),
+            Err(other) => panic!("expected ContractNotFound, got {other:?}"),
+        }
+
+        cleanup(&pool, contract_id, &[org_victim, org_attacker]).await;
+    }
+
+    /// Cross-tenant Conflict: a second org, same key, victim's contract_id,
+    /// different body must likewise fail closed on ownership (404) — not
+    /// `idempotency_conflict`, which would leak that the key was used.
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Supabase/Postgres instance"]
+    async fn cross_tenant_conflict_is_rejected_not_leaked() {
+        let db_url = std::env::var("DATABASE_URL").expect(SETUP_ERR);
+        let pool = sqlx::PgPool::connect(&db_url).await.unwrap();
+        let org_victim = Uuid::new_v4();
+        let org_attacker = Uuid::new_v4();
+        let contract_id = seed_stable_contract(&pool, org_victim, "idem-cross-conflict-v").await;
+        seed_org(&pool, org_attacker, "idem-cross-conflict-a").await;
+        let state = Arc::new(crate::AppState::new(pool.clone(), false, None, None));
+
+        let idem_key = format!("cross-conflict-{}", Uuid::new_v4());
+        let victim_body = json!([{"id": "victim-evt"}]);
+        let attacker_body = json!([{"id": "different-evt"}]);
+
+        let first = call_ingest(
+            &state,
+            contract_id,
+            validated_key(org_victim),
+            &idem_key,
+            &victim_body,
+        )
+        .await
+        .expect("victim request should succeed");
+        assert_eq!(first.status(), StatusCode::OK);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        let attacker_result = call_ingest(
+            &state,
+            contract_id,
+            validated_key(org_attacker),
+            &idem_key,
+            &attacker_body,
+        )
+        .await;
+
+        match attacker_result {
+            Err(AppError::ContractNotFound(id)) => assert_eq!(id, contract_id),
+            Ok(resp) => panic!(
+                "cross-tenant conflict attempt must 404 on ownership, not {} (would leak key use)",
+                resp.status()
+            ),
+            Err(other) => panic!("expected ContractNotFound, got {other:?}"),
+        }
+
+        cleanup(&pool, contract_id, &[org_victim, org_attacker]).await;
+    }
+
+    /// Same-tenant Conflict: once the ownership check passes, a repeat of
+    /// the same key with a different body still gets the existing 422
+    /// `idempotency_conflict` behavior.
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Supabase/Postgres instance"]
+    async fn same_tenant_conflict_after_ownership_check() {
+        let db_url = std::env::var("DATABASE_URL").expect(SETUP_ERR);
+        let pool = sqlx::PgPool::connect(&db_url).await.unwrap();
+        let org_a = Uuid::new_v4();
+        let contract_id = seed_stable_contract(&pool, org_a, "idem-same-conflict-a").await;
+        let state = Arc::new(crate::AppState::new(pool.clone(), false, None, None));
+
+        let idem_key = format!("same-conflict-{}", Uuid::new_v4());
+        let body1 = json!([{"id": "evt-1"}]);
+        let body2 = json!([{"id": "evt-2"}]);
+
+        let first = call_ingest(&state, contract_id, validated_key(org_a), &idem_key, &body1)
+            .await
+            .expect("first request should succeed");
+        assert_eq!(first.status(), StatusCode::OK);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        let second = call_ingest(&state, contract_id, validated_key(org_a), &idem_key, &body2)
+            .await
+            .expect("conflicting same-tenant request should return 422, not an error");
+        assert_eq!(second.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let bytes = axum::body::to_bytes(second.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(parsed["error"], "idempotency_conflict");
+
+        cleanup(&pool, contract_id, &[org_a]).await;
     }
 }

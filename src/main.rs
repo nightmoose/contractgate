@@ -55,6 +55,8 @@ mod batch_id;
 mod collaboration;
 mod conformance;
 mod contract_families;
+mod contract_search;
+mod contract_search_embed;
 mod egress;
 mod egress_cache;
 mod error;
@@ -2523,6 +2525,24 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/contracts/{name}/proposals/{id}/apply",
             post(collaboration::apply_proposal_handler),
+        )
+        // Semantic contract search prototype (RFC-122). Off unless
+        // CONTRACT_SEARCH_ENABLED=true; see src/contract_search.rs.
+        .route(
+            "/contracts/search/related",
+            get(contract_search::related_handler),
+        )
+        .route(
+            "/contracts/search/duplicates",
+            get(contract_search::duplicates_handler),
+        )
+        .route(
+            "/contracts/search/suggest",
+            post(contract_search::suggest_handler),
+        )
+        .route(
+            "/contracts/search/reindex",
+            post(contract_search::reindex_handler),
         )
         // Audit + stats
         .route("/audit", get(audit_log_handler))
