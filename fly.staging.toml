@@ -18,6 +18,9 @@ primary_region = 'iad'
   RUST_LOG = 'contractgate=debug,tower_http=info'
   # Confluent Cloud is closed; no Kafka consumers on staging either.
   KAFKA_ENABLED = 'false'
+  # RFC-122: semantic contract search prototype. Staging only; production
+  # fly.toml does not set this.
+  CONTRACT_SEARCH_ENABLED = 'true'
   # Staging must set CANONICAL_API_ORIGIN=https://contractgate-api-staging.fly.dev
 
 [http_service]

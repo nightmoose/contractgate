@@ -121,6 +121,7 @@ them by name only.
 | 119 | [Batch SQL: dbt test export and check-table](rfcs/119-batch-sql-contracts.md) | Accepted |
 | 120 | [dbt YAML import and export](rfcs/120-dbt-yaml-converter.md) | Accepted |
 | 121 | [AISchemaGate MCP proxy demo](rfcs/121-aisg-mcp-proxy-demo.md) | Shipped (example) |
+| 122 | [Semantic contract search (prototype)](rfcs/122-semantic-contract-search.md) | Draft (staging only) |
 
 ---
 
@@ -137,6 +138,8 @@ them by name only.
 | **Superseded** | Replaced by a later RFC listed in the notes column; kept for design context. |
 
 ---
+
+*2026-11-30: RFC-122 (Draft, staging only): semantic contract search prototype. `GET /contracts/search/related`, `GET /contracts/search/duplicates`, `POST /contracts/search/suggest`, and `POST /contracts/search/reindex` are org-scoped and gated by `CONTRACT_SEARCH_ENABLED` (off everywhere by default, on only in `fly.staging.toml`); the flag off returns 404 before any database work. Embeddings are a deterministic hashed-character-trigram vector (`src/contract_search_embed.rs`), not a hosted model: lexical similarity, no network call, no paid API. Stored in pgvector; migration `055_contract_search.sql` installs the extension and the org-scoped `contract_search_embeddings` table only when the extension is available, so a Postgres image without pgvector (CI, self-host) still applies cleanly and the routes answer 503 there. Duplicate/conflict heuristics compare current field definitions for high-similarity candidates. `suggest` reuses the existing sample inference engine. Demo: `scripts/semantic-search-demo.sh`. See `docs/rfcs/122-semantic-contract-search.md`.*
 
 *2026-11-30: RFC-121: `examples/aisg-mcp-proxy`, a documented example (not a hosted service) that puts the existing AISchemaGate tool gate at the protocol layer: a local proxy that is the only MCP server an agent host sees, gating every `tools/call`'s arguments and result against a contract before forwarding either direction, and writing a trace in the exact `POST /route-check` schema. Stdio only in v1, `tmcp` stack pinned to the same versions `mcp/` already uses, no `@modelcontextprotocol/*`. No engine, SDK, or official-MCP-server change. See `docs/integrations/mcp-proxy.md`.*
 

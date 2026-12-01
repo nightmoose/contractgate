@@ -44,7 +44,7 @@ the integration guide this example backs.
 1. **Allowed servers.** The only child processes the proxy may spawn are
    those listed in `proxy.config.yaml` (`command` + `args` + `cwd`). No
    shell wrapping: `sh -c`, `bash -c`, and similar are rejected at parse
-   time. No HTTP or SSE transport, and no arbitrary downstream URL — v1 is
+   time. No HTTP or SSE transport, and no arbitrary downstream URL: v1 is
    stdio only.
 2. **Allowed tools.** `tools/list` returned to the agent is the
    intersection of the config allowlist and what the downstream server
