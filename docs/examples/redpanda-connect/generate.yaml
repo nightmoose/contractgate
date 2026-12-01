@@ -1,9 +1,13 @@
-# Local smoke test — no Kafka required.
+# Local smoke test, no Redpanda broker required.
 # Generates one good event and one bad event against a live contract.
+# Events match the shape of contracts/examples/user_events.yaml.
 #
 #   export CONTRACTGATE_API_KEY=cg_live_...
 #   export CONTRACTGATE_CONTRACT_ID=...
 #   rpk connect run docs/examples/redpanda-connect/generate.yaml
+
+http:
+  enabled: false
 
 input:
   generate:
