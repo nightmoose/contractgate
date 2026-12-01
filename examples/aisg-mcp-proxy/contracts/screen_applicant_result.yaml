@@ -1,0 +1,30 @@
+version: "1.0"
+name: screen_applicant_result
+description: What the loan screening tool may hand back to the agent
+egress_leakage_mode: strip
+ontology:
+  entities:
+    - name: applicant_id
+      type: string
+      required: true
+      pattern: "^app_[0-9]{3}$"
+    - name: band
+      type: string
+      required: true
+      enum: ["low", "medium", "high"]
+    - name: score
+      type: integer
+      required: true
+      min: 0
+      max: 100
+    - name: email
+      type: string
+      required: true
+      transform:
+        kind: mask
+        style: format_preserving
+    - name: ssn
+      type: string
+      required: false
+      transform:
+        kind: drop

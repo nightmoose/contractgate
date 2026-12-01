@@ -1,0 +1,20 @@
+# Demo config: the only downstream process the proxy may spawn is the
+# in-tree mock loan server, over stdio. No shell wrapping, no HTTP/SSE
+# transport, no arbitrary downstream URL -- see src/config.ts for the
+# sandbox checks this file is parsed against.
+servers:
+  - name: mock-loan
+    command: npx
+    args: ["tsx", "src/mock-loan-server.ts"]
+    tools: ["screen_applicant", "recommend"]
+
+tools:
+  screen_applicant:
+    argsContract: screen_applicant_args
+    resultContract: screen_applicant_result
+  recommend:
+    argsContract: recommend_args
+    resultContract: recommend_result
+
+traces:
+  path: traces.json

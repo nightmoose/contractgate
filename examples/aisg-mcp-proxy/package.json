@@ -1,0 +1,34 @@
+{
+  "name": "aisg-mcp-proxy-example",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Documented example: a local sandboxed MCP proxy that gates tool-call arguments and results with AISchemaGate before an agent reaches other MCP servers.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "start": "tsx src/index.ts",
+    "test": "tsx --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "demo:fail": "tsx src/scripted-client.ts --mode flaky --out traces-fail.json && \"${CONTRACTGATE_BIN:-../../target/debug/contractgate}\" route-check --case case.json --traces traces-fail.json --local",
+    "demo:pass": "tsx src/scripted-client.ts --mode fixed --out traces-pass.json && \"${CONTRACTGATE_BIN:-../../target/debug/contractgate}\" route-check --case case.json --traces traces-pass.json --local",
+    "demo:fail:live": "tsx src/scripted-client.ts --mode flaky --out traces-fail.json --live && tsx src/submit-route-check.ts --traces traces-fail.json",
+    "demo:pass:live": "tsx src/scripted-client.ts --mode fixed --out traces-pass.json --live && tsx src/submit-route-check.ts --traces traces-pass.json"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@nightmoose/aischemagate": "^0.4.1",
+    "@tmcp/adapter-zod": "^0.1.9",
+    "@tmcp/transport-stdio": "^0.5.1",
+    "tmcp": "^1.20.1",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.0"
+  }
+}

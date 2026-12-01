@@ -29,17 +29,10 @@ Smoke test without a Redpanda broker:
 rpk connect run docs/examples/redpanda-connect/generate.yaml
 ```
 
+The smoke-test events match `contracts/examples/user_events.yaml`. Deploy that
+contract and set `CONTRACTGATE_CONTRACT_ID` to its id before running the test.
+
 Hosted API: `https://api.datacontractgate.com`. Self-hosted: set `CONTRACTGATE_URL`.
-
-## Community blurb (Redpanda GitHub Discussions)
-
-> DataContractGate is a semantic contract gateway in front of your topics.
-> Drop this Redpanda Connect YAML in: every JSON record is POSTed to
-> `/v1/ingest/{id}`; pass goes to `events.clean`, fail goes to
-> `events.quarantine`. It complements Schema Registry: SR checks that the
-> schema ID is registered, DataContractGate checks that the payload matches the contract.
-> Recipe: https://github.com/nightmoose/contractgate/tree/main/docs/examples/redpanda-connect
-> More: https://www.datacontractgate.com
 
 ## Works alongside Schema Registry
 
@@ -54,3 +47,13 @@ the contract before it reaches the clean topic.
 - DataContractGate: https://www.datacontractgate.com
 - Redpanda Connect secrets: https://docs.redpanda.com/connect/configuration/secrets/
 - Redpanda community: https://github.com/redpanda-data/community/discussions
+
+## Community blurb (Redpanda GitHub Discussions)
+
+> DataContractGate is a semantic contract gateway in front of your topics.
+> Drop this Redpanda Connect YAML in: every JSON record is POSTed to
+> `/v1/ingest/{id}`; pass goes to `events.clean`, fail goes to
+> `events.quarantine`. It complements Schema Registry: SR checks that the
+> schema ID is registered, DataContractGate checks that the payload matches the contract.
+> Recipe: https://github.com/nightmoose/contractgate/tree/main/docs/examples/redpanda-connect
+> More: https://www.datacontractgate.com

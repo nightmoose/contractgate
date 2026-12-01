@@ -1,0 +1,116 @@
+# AISG MCP proxy example CI — path-filtered, runs only when the example or
+# its SDK build dependency changes. No staging secrets: every step here is
+# deterministic, offline (FixtureGate, no API key, no live gateway), and
+# needs no database.
+name: aisg-mcp-proxy
+
+on:
+  pull_request:
+    paths:
+      - "examples/aisg-mcp-proxy/**"
+      - "sdks/aischemagate/typescript/**"
+      - "sdks/typescript/**"
+      - ".github/workflows/aisg-mcp-proxy.yml"
+  push:
+    branches: [main, staging]
+    paths:
+      - "examples/aisg-mcp-proxy/**"
+      - "sdks/aischemagate/typescript/**"
+      - "sdks/typescript/**"
+      - ".github/workflows/aisg-mcp-proxy.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  aisg-mcp-proxy:
+    name: AISG MCP proxy — typecheck / test / demo
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+
+      - name: Cache cargo registry + build artefacts
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-aisg-mcp-proxy-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-aisg-mcp-proxy-
+
+      - name: Build the contractgate CLI
+        run: cargo build --bin contractgate
+
+      - name: Setup Node 22
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+
+      - name: Build sdks/aischemagate/typescript (route-check is not on the published npm release yet)
+        working-directory: sdks/aischemagate/typescript
+        run: |
+          npm install
+          npm run build
+
+      - name: npm install
+        working-directory: examples/aisg-mcp-proxy
+        run: npm install
+
+      - name: No @modelcontextprotocol packages
+        working-directory: examples/aisg-mcp-proxy
+        run: |
+          if grep -q '@modelcontextprotocol/' package-lock.json; then
+            echo "::error::@modelcontextprotocol remains in examples/aisg-mcp-proxy/package-lock.json"
+            exit 1
+          fi
+          if npm ls --all --depth=8 2>/dev/null | grep -q '@modelcontextprotocol/'; then
+            echo "::error::@modelcontextprotocol is installed"
+            exit 1
+          fi
+
+      - name: TypeScript type-check
+        working-directory: examples/aisg-mcp-proxy
+        run: npm run typecheck
+
+      - name: Unit tests
+        working-directory: examples/aisg-mcp-proxy
+        run: npm test
+
+      - name: Build
+        working-directory: examples/aisg-mcp-proxy
+        run: npm run build
+
+      - name: contractgate validate --dir contracts
+        working-directory: examples/aisg-mcp-proxy
+        run: ../../target/debug/contractgate validate --dir contracts
+
+      - name: Negative tests (synth --invalid + must-reject)
+        working-directory: examples/aisg-mcp-proxy
+        env:
+          CONTRACTGATE_BIN: ${{ github.workspace }}/target/debug/contractgate
+        run: ./scripts/negative-tests.sh
+
+      - name: demo:fail (flaky scripted client, expect release-blocking FAIL)
+        working-directory: examples/aisg-mcp-proxy
+        env:
+          CONTRACTGATE_BIN: ${{ github.workspace }}/target/debug/contractgate
+        run: |
+          if npm run demo:fail; then
+            echo "::error::demo:fail was expected to exit 1 (release-blocking FAIL)"
+            exit 1
+          fi
+
+      - name: demo:pass (fixed scripted client, expect PASS)
+        working-directory: examples/aisg-mcp-proxy
+        env:
+          CONTRACTGATE_BIN: ${{ github.workspace }}/target/debug/contractgate
+        run: npm run demo:pass

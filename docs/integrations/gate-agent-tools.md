@@ -375,7 +375,11 @@ The MCP server exposes `egress_validate` (and `validate_events`, `infer_contract
 }
 ```
 
-Setup is in [mcp-reference.md](../mcp-reference.md). This server is a tool the agent *can* call. It does not sit in front of your other MCP servers, so a model that skips the call skips the check. Put the check in the tool's own code (the Python and TypeScript examples above) or in your agent host, where the model cannot choose to bypass it.
+Setup is in [mcp-reference.md](../mcp-reference.md). This server is a tool the agent *can* call. It does not itself sit in front of your other MCP servers, so a model that skips the call skips the check. Put the check in the tool's own code (the Python and TypeScript examples above), in your agent host, or in front of your MCP servers with the proxy example below, where the model cannot choose to bypass it.
+
+### Putting the check where the model cannot skip it
+
+Everything above runs the gate from inside a tool's own code, which still asks every tool to remember to call it. [`examples/aisg-mcp-proxy`](mcp-proxy.md) is a documented example of the other option: a local proxy that is the only MCP server an agent host sees, gating every `tools/call`'s arguments and result against a contract before forwarding either direction. See [MCP proxy](mcp-proxy.md) for the architecture and sandbox rules.
 
 ## Keep evidence of what was allowed
 
@@ -403,7 +407,7 @@ Said plainly, so you can place it correctly in your stack.
 - **Not a post-load check.** It enforces before data lands or before an action runs: on the way in, between stages and on the way out. Tools that test tables after they are loaded (dbt tests, Great Expectations, Soda) stay useful, and the two are complementary. See [where-to-enforce-contracts.md](../architecture/where-to-enforce-contracts.md).
 - **Not a data catalog.** It does not discover datasets, track ownership or hold a glossary. It holds contracts and the quarantine of records that broke them. The public catalog is a set of ready-made contracts for open-data sources you can fork, and an OpenMetadata integration publishes validation results into a catalog you already run.
 - **Not an authorization system.** It does not know who the caller is or whether this user may run this tool. It checks values. Keep your identity and permission checks where they are.
-- **Not an MCP gateway or proxy.** It does not sit in front of other MCP servers. An integration has to call it, and has to forward only the returned `payload`.
+- **Not an MCP gateway or proxy.** The product does not sit in front of other MCP servers. An integration has to call it, and has to forward only the returned `payload`. [`examples/aisg-mcp-proxy`](mcp-proxy.md) is a documented example that puts this exact gate at the protocol layer instead, in front of other MCP tool servers, so the model cannot choose to skip the check. It is one example in this repository, not a hosted product capability.
 - **Not a check on intent.** A well-formed, in-range call can still be a bad idea, and a prompt injection that produces a valid object passes. The gate checks shape and declared constraints. It does not judge whether a valid-looking value is true, and it does not detect malicious instructions.
 - **Not a prompt or instruction store.** It never sees the agent's instructions.
 - **Not an undo.** Rolling a contract back to an earlier version does not undo records already forwarded or actions already taken.
@@ -419,6 +423,7 @@ Said plainly, so you can place it correctly in your stack.
 
 ## See also
 
+- [MCP proxy](mcp-proxy.md): put this same gate at the protocol layer, in front of other MCP tool servers, so the model cannot skip the check
 - [Repeat-run route check](route-check.md): rerun a case N times and fail the release if any run skipped a required tool or broke step ordering
 - [LangGraph tool-call gate](langgraph-tool-gate.md), [OpenAI, Anthropic, Pydantic, Instructor](openai-anthropic-structured-output.md), [Vercel AI SDK](vercel-ai-sdk.md)
 - [LLM output validation playbook](../llm-output-validation.md), [LLMGate reference](../llm-sdk-reference.md)
