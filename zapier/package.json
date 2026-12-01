@@ -12,7 +12,8 @@
     "node": ">=18"
   },
   "overrides": {
-    "tmp@0.2.6": "0.2.7"
+    "tmp@0.2.6": "0.2.7",
+    "cross-spawn@7.0.6": "7.1.0"
   },
   "dependencies": {
     "zapier-platform-core": "19.3.0"
