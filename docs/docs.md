@@ -1,4 +1,4 @@
-# ContractGate docs index
+# DataContractGate and AISchemaGate docs index
 
 Markdown index of the real documentation in this repo, for AI agents and anyone else who wants a flat list instead of the HTML docs site. Two products share one Rust gateway and one API key: DataContractGate validates data on the way in, AISchemaGate validates model output on the way out.
 
