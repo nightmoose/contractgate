@@ -1,4 +1,4 @@
-# Local smoke test — no Kafka required.
+# Local smoke test, no Redpanda broker required.
 # Generates one good event and one bad event against a live contract.
 #
 #   export CONTRACTGATE_API_KEY=cg_live_...

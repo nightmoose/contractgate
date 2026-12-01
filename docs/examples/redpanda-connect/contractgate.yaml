@@ -9,14 +9,14 @@
 #   export CONTRACTGATE_CONTRACT_ID=11111111-1111-1111-1111-111111111111
 #   rpk connect run docs/examples/redpanda-connect/contractgate.yaml
 #
-# Secrets: https://docs.redpanda.com/redpanda-connect/configuration/secrets/
+# Secrets: https://docs.redpanda.com/connect/configuration/secrets/
 
 http:
   enabled: false
 
 input:
-  kafka:
-    addresses:
+  redpanda:
+    seed_brokers:
       - ${REDPANDA_BROKERS:localhost:9092}
     topics:
       - ${TOPIC_RAW:events.raw}
@@ -39,7 +39,7 @@ pipeline:
               backoff_on:
                 - 429
                 - 503
-              # 422 is "all events failed the contract" — parse the body, do not retry.
+              # 422 is "all events failed the contract": parse the body, do not retry.
               successful_on:
                 - 422
         result_map: |
@@ -54,12 +54,12 @@ output:
     cases:
       - check: this.contractgate.failed == 0
         output:
-          kafka:
-            addresses:
+          redpanda:
+            seed_brokers:
               - ${REDPANDA_BROKERS:localhost:9092}
             topic: ${TOPIC_CLEAN:events.clean}
       - output:
-          kafka:
-            addresses:
+          redpanda:
+            seed_brokers:
               - ${REDPANDA_BROKERS:localhost:9092}
             topic: ${TOPIC_QUARANTINE:events.quarantine}
