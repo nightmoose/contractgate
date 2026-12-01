@@ -4,6 +4,7 @@
  *   https://app.datacontractgate.com/llm-integration.md
  *   https://app.datacontractgate.com/mcp-reference.md
  *   https://app.datacontractgate.com/llms-full.txt
+ *   https://app.datacontractgate.com/docs.md
  *
  * Canonical source is docs/ at the repo root. The copies in public/ are
  * gitignored so the repo file can never drift from what is served.
@@ -31,6 +32,7 @@ const FILES = [
   // RFC-095: AISchemaGate docs, served here until aischemagate.dev is live.
   "llm-output-validation.md",
   "llm-sdk-reference.md",
+  "docs.md",
 ];
 
 // Anonymous playground first, then the deploy playbook, then the reference
@@ -53,6 +55,10 @@ const FULL_BUNDLE = [
   "batch-snowflake-databricks-reference.md",
   "readiness-review-reference.md",
   "datacontractgate-and-dbt-contracts.md",
+  "egress-validation-reference.md",
+  "integrations/gate-agent-tools.md",
+  "integrations/mcp-proxy.md",
+  "integrations/route-check.md",
 ];
 
 const missing = [...new Set([...FILES, ...FULL_BUNDLE])].filter(
@@ -75,7 +81,7 @@ for (const f of FILES) {
   console.log(`sync-llm-docs: docs/${f} -> public/${f}`);
 }
 
-const bundleHeader = `# DataContractGate — Full LLM Documentation Bundle
+const bundleHeader = `# DataContractGate: Full LLM Documentation Bundle
 
 > Try a contract with no API key. Page: https://app.datacontractgate.com/playground
 > POST https://api.datacontractgate.com/public/playground/validate
