@@ -20,6 +20,7 @@
 import * as yaml from "js-yaml";
 import { createClient } from "@/lib/supabase/client";
 import { synthErrorMessage } from "@/lib/synth-errors";
+import { setContractSearchSession } from "@/lib/contract-search";
 
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
 const API_KEY = process.env.NEXT_PUBLIC_API_KEY ?? "";
@@ -34,6 +35,7 @@ let _apiSession: string | null = null;
 
 export function setApiSession(token: string | null): void {
   _apiSession = token;
+  setContractSearchSession(token);
 }
 
 /** Parse name + description out of a contract YAML string. */
