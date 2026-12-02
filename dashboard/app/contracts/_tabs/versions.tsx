@@ -154,7 +154,7 @@ export function VersionsTab({
         const { likely_duplicates, likely_conflicts } = dup.data;
         if (likely_duplicates.length === 0 && likely_conflicts.length === 0) return;
         setConfirmModal((prev) => {
-          if (!prev || !prev.title.includes(version)) return prev;
+          if (!prev || prev.title !== `Promote v${version} to Stable?`) return prev;
           return {
             ...prev,
             footer: (
