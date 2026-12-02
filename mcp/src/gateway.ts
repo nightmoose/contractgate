@@ -113,6 +113,41 @@ export class Gateway {
     return this.request("GET", "/contracts");
   }
 
+  /** Returns null when search is disabled, plan-gated, or unavailable. */
+  async searchRelated(contractId: string, limit?: number): Promise<unknown | null> {
+    const q = new URLSearchParams({ contract_id: contractId });
+    if (limit != null) q.set("limit", String(limit));
+    return this.searchOptional("GET", `/contracts/search/related?${q}`);
+  }
+
+  async searchDuplicates(contractId: string): Promise<unknown | null> {
+    const q = new URLSearchParams({ contract_id: contractId });
+    return this.searchOptional("GET", `/contracts/search/duplicates?${q}`);
+  }
+
+  async searchSuggest(body: {
+    name?: string;
+    notes?: string;
+    samples: unknown[];
+  }): Promise<unknown | null> {
+    return this.searchOptional("POST", "/contracts/search/suggest", { body });
+  }
+
+  private async searchOptional(
+    method: string,
+    path: string,
+    opts: { body?: unknown } = {},
+  ): Promise<unknown | null> {
+    try {
+      return await this.request(method, path, opts);
+    } catch (err) {
+      if (err instanceof GatewayError && [403, 404, 503].includes(err.status)) {
+        return null;
+      }
+      throw err;
+    }
+  }
+
   dropCounts(contractId: string, hours?: number) {
     const q = new URLSearchParams();
     if (hours != null) q.set("hours", String(hours));

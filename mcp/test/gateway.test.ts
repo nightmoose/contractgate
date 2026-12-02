@@ -4,6 +4,7 @@ import { ConfigError, Gateway, GatewayError } from "../src/gateway.ts";
 import { createServer } from "../src/server.ts";
 import {
   deployContract,
+  findSimilarContracts,
   inferContract,
   listContracts,
   getQuarantine,
@@ -59,12 +60,36 @@ test("infer_contract posts samples and returns yaml", async () => {
       assert.equal(body.samples.length, 1);
       return Response.json({ yaml_content: "name: user_events\n", field_count: 1, sample_count: 1 });
     },
+    "POST /contracts/search/suggest": async () =>
+      Response.json({
+        nearest: [{ contract_id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", name: "other", similarity: 0.91 }],
+        yaml_sketch: "n: x",
+        field_count: 1,
+        sample_count: 1,
+      }),
   });
   const out = (await inferContract(g, {
     name: "user_events",
     samples: [{ user_id: "u_1" }],
-  })) as { yaml_content: string };
+  })) as { yaml_content: string; similar_contracts?: unknown[] };
   assert.match(out.yaml_content, /user_events/);
+  assert.equal(out.similar_contracts?.length, 1);
+});
+
+test("find_similar_contracts by contract_id", async () => {
+  const id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+  const g = gw({
+    "GET /contracts/search/related": async (req) => {
+      assert.equal(new URL(req.url).searchParams.get("contract_id"), id);
+      return Response.json({ contract_id: id, results: [] });
+    },
+    "GET /contracts/search/duplicates": async (req) => {
+      assert.equal(new URL(req.url).searchParams.get("contract_id"), id);
+      return Response.json({ contract_id: id, likely_duplicates: [], likely_conflicts: [] });
+    },
+  });
+  const out = (await findSimilarContracts(g, { contract_id: id })) as { search_available: boolean };
+  assert.equal(out.search_available, true);
 });
 
 test("validate_events ingest defaults to dry_run", async () => {
