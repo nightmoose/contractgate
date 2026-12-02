@@ -40,12 +40,80 @@ export function xorContractTarget(args: {
   }
 }
 
-export function inferContract(gw: Gateway, args: InferArgs) {
-  return gw.infer({
+export async function inferContract(gw: Gateway, args: InferArgs) {
+  const inferred = (await gw.infer({
     name: args.name,
     samples: args.samples,
     description: args.description,
+  })) as Record<string, unknown>;
+
+  const suggested = await gw.searchSuggest({
+    name: args.name,
+    notes: args.description,
+    samples: args.samples,
   });
+  if (suggested && typeof suggested === "object" && suggested !== null) {
+    const body = suggested as { nearest?: unknown[]; close_match?: boolean };
+    const close = body.close_match !== false;
+    const nearest = Array.isArray(body.nearest) ? body.nearest : [];
+    if (close && nearest.length > 0) {
+      inferred.similar_contracts = nearest.slice(0, 5).map((row) => {
+        const r = row as Record<string, unknown>;
+        return {
+          contract_id: r.contract_id,
+          name: r.name,
+          similarity: r.similarity,
+        };
+      });
+    }
+  }
+  return inferred;
+}
+
+export type FindSimilarContractsArgs = {
+  contract_id?: string;
+  samples?: Record<string, unknown>[];
+  limit?: number;
+};
+
+export async function findSimilarContracts(gw: Gateway, args: FindSimilarContractsArgs) {
+  const hasId = Boolean(args.contract_id);
+  const hasSamples = Boolean(args.samples?.length);
+  if (hasId === hasSamples) {
+    throw new Error("Pass exactly one of contract_id or samples.");
+  }
+  if (args.contract_id) {
+    const limit = args.limit ?? 10;
+    const [related, duplicates] = await Promise.all([
+      gw.searchRelated(args.contract_id, limit),
+      gw.searchDuplicates(args.contract_id),
+    ]);
+    if (!related && !duplicates) {
+      return { search_available: false };
+    }
+    return {
+      search_available: true,
+      contract_id: args.contract_id,
+      ...(related ? { related } : {}),
+      ...(duplicates ? { duplicates } : {}),
+    };
+  }
+  const suggested = await gw.searchSuggest({
+    samples: args.samples!,
+    ...(args.limit != null ? {} : {}),
+  });
+  if (!suggested) {
+    return { search_available: false };
+  }
+  const body = suggested as { nearest?: unknown[]; close_match?: boolean };
+  const close = body.close_match !== false;
+  const nearest = Array.isArray(body.nearest) ? body.nearest : [];
+  return {
+    search_available: true,
+    close_match: close,
+    ...(close && nearest.length > 0 ? { nearest } : { nearest: [] }),
+    suggest: suggested,
+  };
 }
 
 export async function validateEvents(gw: Gateway, args: ValidateArgs) {

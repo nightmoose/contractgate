@@ -139,6 +139,8 @@ them by name only.
 
 ---
 
+*2026-12-02: RFC-122 phases 5 and 6: dashboard Related tab, promote and wizard similar-contract hints, shared `dashboard/lib/contract-search` client with plan and disable handling; MCP `find_similar_contracts` and `similar_contracts` on `infer_contract`; Python and TypeScript SDK search methods; `docs/contract-search-reference.md` and llms index entry. Backend flag and plan gate ship separately.*
+
 *2026-12-02: RFC-122 phases 1-4 (staging branch): vendored potion-base-8M embeddings (`potion-base-8m-v1`, trigram fallback), eval fixture under `tests/fixtures/contract_search_eval`, plan gate (`contract_search`, paid/self-host), auto-index on promote, reindex hygiene (stale row delete, 1/min rate limit, `embedding_algo` filter), suggest `close_match` floor 0.40. No migration change. Demo: `scripts/semantic-search-demo.sh`. See `docs/rfcs/122-semantic-contract-search.md`.*
 
 *2026-11-30: RFC-122 (Draft, staging only): semantic contract search prototype. `GET /contracts/search/related`, `GET /contracts/search/duplicates`, `POST /contracts/search/suggest`, and `POST /contracts/search/reindex` are org-scoped and gated by `CONTRACT_SEARCH_ENABLED` (off everywhere by default, on only in `fly.staging.toml`); the flag off returns 404 before any database work. Stored in pgvector; migration `055_contract_search.sql` installs the extension and the org-scoped `contract_search_embeddings` table only when the extension is available. Demo: `scripts/semantic-search-demo.sh`. See `docs/rfcs/122-semantic-contract-search.md`.*

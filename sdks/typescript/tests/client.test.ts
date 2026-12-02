@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { Client, AuthError, BadRequestError, NotFoundError, PlanRequiredError, ServerError, ValidationFailedError } from '../src/index.js';
+import { Client, AuthError, BadRequestError, HTTPError, NotFoundError, PlanRequiredError, ServerError, ValidationFailedError } from '../src/index.js';
 
 function mockFetch(status: number, body: unknown): typeof globalThis.fetch {
   return async (_url, _opts) => {
@@ -204,6 +204,39 @@ describe('Client', () => {
     });
     await c.ingest({ contractId: CONTRACT_ID, events: [], onFail: 'quarantine' });
     assert.equal(urls[0].searchParams.get('on_fail'), 'quarantine');
+  });
+
+  it('searchRelated: plan_limit is HTTPError 402', async () => {
+    const c = client(402, {
+      error: 'plan_limit',
+      code: 'plan_limit',
+      resource: 'contract_search',
+      message: 'upgrade',
+    });
+    await assert.rejects(() => c.searchRelated({ contractId: CONTRACT_ID }), (err: unknown) => {
+      assert.ok(err instanceof HTTPError);
+      assert.equal((err as HTTPError).status, 402);
+      return true;
+    });
+  });
+
+  it('searchRelated: GET with contract_id query', async () => {
+    let url = '';
+    const c = new Client({
+      baseUrl: 'http://localhost:8080',
+      apiKey: 'cg_test_key',
+      fetch: async (u) => {
+        url = String(u);
+        return new Response(JSON.stringify({ contract_id: CONTRACT_ID, results: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    });
+    await c.searchRelated({ contractId: CONTRACT_ID, limit: 3 });
+    assert.match(url, /\/contracts\/search\/related/);
+    assert.match(url, /contract_id=/);
+    assert.match(url, /limit=3/);
   });
 
   it('ingest — plan_required is PlanRequiredError', async () => {

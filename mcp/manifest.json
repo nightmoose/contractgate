@@ -35,7 +35,8 @@
     { "name": "deploy_contract", "description": "Deploy a contract to stable" },
     { "name": "get_quarantine", "description": "List quarantined events for DataContractGate ingest" },
     { "name": "list_contracts", "description": "List contracts" },
-    { "name": "egress_validate", "description": "AISchemaGate runtime check: POST /egress/{id} for structured output, with violations for auto-repair" }
+    { "name": "egress_validate", "description": "AISchemaGate runtime check: POST /egress/{id} for structured output, with violations for auto-repair" },
+    { "name": "find_similar_contracts", "description": "Related, duplicate, conflict, or nearest contract search" }
   ],
   "user_config": {
     "api_key": {

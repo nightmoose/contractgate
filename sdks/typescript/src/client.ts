@@ -200,6 +200,62 @@ export class Client {
     return versionResponseFromJson(body);
   }
 
+  // ── Contract search (RFC-122) ─────────────────────────────────────────────
+
+  async searchRelated(opts: {
+    contractId: string;
+    limit?: number;
+    timeoutMs?: number;
+  }): Promise<unknown> {
+    const params: Record<string, string> = { contract_id: opts.contractId };
+    if (opts.limit != null) params.limit = String(opts.limit);
+    return this.request({
+      method: 'GET',
+      path: '/contracts/search/related',
+      params,
+      timeoutMs: opts.timeoutMs,
+    });
+  }
+
+  async searchDuplicates(opts: {
+    contractId: string;
+    timeoutMs?: number;
+  }): Promise<unknown> {
+    return this.request({
+      method: 'GET',
+      path: '/contracts/search/duplicates',
+      params: { contract_id: opts.contractId },
+      timeoutMs: opts.timeoutMs,
+    });
+  }
+
+  async searchSuggest(opts: {
+    samples: unknown[];
+    name?: string;
+    notes?: string;
+    timeoutMs?: number;
+  }): Promise<unknown> {
+    return this.request({
+      method: 'POST',
+      path: '/contracts/search/suggest',
+      body: {
+        samples: opts.samples,
+        ...(opts.name ? { name: opts.name } : {}),
+        ...(opts.notes ? { notes: opts.notes } : {}),
+      },
+      timeoutMs: opts.timeoutMs,
+    });
+  }
+
+  async searchReindex(opts?: { timeoutMs?: number }): Promise<unknown> {
+    return this.request({
+      method: 'POST',
+      path: '/contracts/search/reindex',
+      body: {},
+      timeoutMs: opts?.timeoutMs,
+    });
+  }
+
   // ── Playground ────────────────────────────────────────────────────────────
 
   async playgroundValidate(opts: {

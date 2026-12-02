@@ -6,7 +6,9 @@
  * latest-stable resolver badge, name-history de-emphasis.
  */
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, type ReactNode } from "react";
+import { fetchSearchDuplicates } from "@/lib/contract-search";
+import { PromoteSearchWarning } from "@/components/contracts/PromoteSearchWarning";
 import clsx from "clsx";
 import { getVersion, exportOdcs, approveImport, getConformanceReport, diffContracts } from "@/lib/api";
 import { ImpactPanel } from "./impact-panel";
@@ -52,6 +54,7 @@ export function VersionsTab({
   const [confirmModal, setConfirmModal] = useState<{
     title: string;
     body: string;
+    footer?: ReactNode;
     confirmLabel: string;
     destructive: boolean;
     onConfirm: () => void;
@@ -128,16 +131,44 @@ export function VersionsTab({
   // ---------------------------------------------------------------------------
 
   const handlePromoteClick = (version: string) => {
-    setConfirmModal({
-      title: `Promote v${version} to Stable?`,
-      body: "This freezes the YAML forever. Once promoted, the YAML of this version cannot be edited.\n\nPinned clients will continue to use this version. Unpinned traffic will resolve to the newest stable.",
-      confirmLabel: "Promote to Stable",
-      destructive: false,
-      onConfirm: async () => {
-        setConfirmModal(null);
-        await onPromoteVersion(version);
-      },
-    });
+    const open = (
+      footer?: ReactNode,
+    ) => {
+      setConfirmModal({
+        title: `Promote v${version} to Stable?`,
+        body: "This freezes the YAML forever. Once promoted, the YAML of this version cannot be edited.\n\nPinned clients will continue to use this version. Unpinned traffic will resolve to the newest stable.",
+        footer,
+        confirmLabel: "Promote to Stable",
+        destructive: false,
+        onConfirm: async () => {
+          setConfirmModal(null);
+          await onPromoteVersion(version);
+        },
+      });
+    };
+    open();
+    void (async () => {
+      try {
+        const dup = await fetchSearchDuplicates(contractId);
+        if (dup.status !== "ok") return;
+        const { likely_duplicates, likely_conflicts } = dup.data;
+        if (likely_duplicates.length === 0 && likely_conflicts.length === 0) return;
+        setConfirmModal((prev) => {
+          if (!prev || prev.title !== `Promote v${version} to Stable?`) return prev;
+          return {
+            ...prev,
+            footer: (
+              <PromoteSearchWarning
+                duplicates={likely_duplicates}
+                conflicts={likely_conflicts}
+              />
+            ),
+          };
+        });
+      } catch {
+        // search unavailable: promote flow unchanged
+      }
+    })();
   };
 
   const handleDeprecateClick = (version: string) => {
@@ -193,6 +224,7 @@ export function VersionsTab({
         <ConfirmActionModal
           title={confirmModal.title}
           body={confirmModal.body}
+          footer={confirmModal.footer}
           confirmLabel={confirmModal.confirmLabel}
           destructive={confirmModal.destructive}
           onConfirm={confirmModal.onConfirm}

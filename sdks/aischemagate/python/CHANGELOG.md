@@ -4,6 +4,8 @@ All notable changes to the `aischemagate` Python package.
 
 ## Unreleased
 
+- Re-exports `contractgate` search helpers (`search_related`, `search_duplicates`, `search_suggest`, `search_reindex`) added in RFC-122.
+
 - `aischemagate.route_check`: repeat-run route check. `route_check()` posts a
   case/policy/traces payload to `POST /route-check` and returns a
   `RouteCheckResult`. `RouteRecorder` records one run's steps, including
