@@ -103,22 +103,30 @@ static REINDEX_LAST: OnceLock<DashMap<Uuid, Instant>> = OnceLock::new();
 fn reindex_cooldown(org_id: Uuid) -> Result<(), AppError> {
     let map = REINDEX_LAST.get_or_init(DashMap::new);
     let now = Instant::now();
-    if let Some(entry) = map.get(&org_id) {
-        if now.duration_since(*entry) < REINDEX_MIN_INTERVAL {
-            return Err(AppError::RateLimitExceeded(
-                crate::rate_limit::RateLimitOutcome {
-                    allowed: false,
-                    rate: 1,
-                    limit: 1,
-                    remaining: 0,
-                    reset_unix: (chrono::Utc::now().timestamp() as u64)
-                        + REINDEX_MIN_INTERVAL.as_secs(),
-                    retry_after_ms: REINDEX_MIN_INTERVAL.as_millis() as u64,
-                },
-            ));
+    // Single entry() call so the check-and-set is atomic under the shard
+    // lock; a separate get() then insert() would let two concurrent
+    // requests both pass the check before either records `now`.
+    match map.entry(org_id) {
+        dashmap::mapref::entry::Entry::Occupied(mut entry) => {
+            if now.duration_since(*entry.get()) < REINDEX_MIN_INTERVAL {
+                return Err(AppError::RateLimitExceeded(
+                    crate::rate_limit::RateLimitOutcome {
+                        allowed: false,
+                        rate: 1,
+                        limit: 1,
+                        remaining: 0,
+                        reset_unix: (chrono::Utc::now().timestamp() as u64)
+                            + REINDEX_MIN_INTERVAL.as_secs(),
+                        retry_after_ms: REINDEX_MIN_INTERVAL.as_millis() as u64,
+                    },
+                ));
+            }
+            entry.insert(now);
+        }
+        dashmap::mapref::entry::Entry::Vacant(entry) => {
+            entry.insert(now);
         }
     }
-    map.insert(org_id, now);
     Ok(())
 }
 
@@ -895,6 +903,20 @@ mod tests {
         use axum::response::IntoResponse;
         let resp = missing_schema().into_response();
         assert_eq!(resp.status(), axum::http::StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    // -- reindex cooldown --
+
+    #[test]
+    fn reindex_cooldown_blocks_second_call_then_recovers() {
+        let org_id = Uuid::new_v4();
+        assert!(reindex_cooldown(org_id).is_ok());
+        assert!(
+            reindex_cooldown(org_id).is_err(),
+            "second call inside the cooldown window should be rate limited"
+        );
+        // A fresh org is unaffected by another org's cooldown.
+        assert!(reindex_cooldown(Uuid::new_v4()).is_ok());
     }
 
     // -- field summaries --

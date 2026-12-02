@@ -689,16 +689,12 @@ async fn delete_contract_handler(
     require_owner(&state, id, org_id).await?;
     storage::delete_contract(&state.db, id, org_id).await?;
     state.invalidate_contract_all(id);
-    let schema_ok = contract_search::schema_ready(&state.db)
-        .await
-        .unwrap_or(false);
-    contract_search_index::auto_index_delete(
-        &state.db,
-        contract_search::contract_search_enabled(),
-        schema_ok,
-        id,
-    )
-    .await;
+    if contract_search::contract_search_enabled() {
+        let schema_ok = contract_search::schema_ready(&state.db)
+            .await
+            .unwrap_or(false);
+        contract_search_index::auto_index_delete(&state.db, true, schema_ok, id).await;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -820,32 +816,34 @@ async fn promote_version_handler(
     require_owner(&state, contract_id, org_id).await?;
     let v = storage::promote_version(&state.db, contract_id, &version, org_id).await?;
     impact::record_version_impact(&state, org_id, contract_id, &version, "version_published").await;
-    if let Some(oid) = org_id {
-        let parsed_json: Option<serde_json::Value> =
-            serde_yaml::from_str::<crate::contract::Contract>(&v.yaml_content)
-                .ok()
-                .and_then(|c| serde_json::to_value(c).ok());
-        let identity = storage::get_contract_identity(&state.db, contract_id, Some(oid))
-            .await
-            .ok();
-        let schema_ok = contract_search::schema_ready(&state.db)
-            .await
-            .unwrap_or(false);
-        contract_search_index::auto_index_promoted(
-            &state.db,
-            contract_search::contract_search_enabled(),
-            schema_ok,
-            oid,
-            contract_id,
-            v.id,
-            identity
-                .as_ref()
-                .map(|i| i.name.as_str())
-                .unwrap_or("contract"),
-            identity.as_ref().and_then(|i| i.description.as_deref()),
-            parsed_json.as_ref(),
-        )
-        .await;
+    if contract_search::contract_search_enabled() {
+        if let Some(oid) = org_id {
+            let parsed_json: Option<serde_json::Value> =
+                serde_yaml::from_str::<crate::contract::Contract>(&v.yaml_content)
+                    .ok()
+                    .and_then(|c| serde_json::to_value(c).ok());
+            let identity = storage::get_contract_identity(&state.db, contract_id, Some(oid))
+                .await
+                .ok();
+            let schema_ok = contract_search::schema_ready(&state.db)
+                .await
+                .unwrap_or(false);
+            contract_search_index::auto_index_promoted(
+                &state.db,
+                true,
+                schema_ok,
+                oid,
+                contract_id,
+                v.id,
+                identity
+                    .as_ref()
+                    .map(|i| i.name.as_str())
+                    .unwrap_or("contract"),
+                identity.as_ref().and_then(|i| i.description.as_deref()),
+                parsed_json.as_ref(),
+            )
+            .await;
+        }
     }
     // Version is now stable and frozen.  Pre-warm the cache so the first
     // ingest request doesn't take the slow path.
