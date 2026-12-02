@@ -253,11 +253,12 @@ pub struct CompiledContract {
     /// `format_preserving` transform (the transform engine only reads this
     /// when it actually needs keying material).
     pub pii_salt: Vec<u8>,
-    /// RFC-004: the set of top-level field names declared in the ontology,
-    /// cached here so the compliance-mode undeclared-field check is an
-    /// O(1) HashSet lookup per incoming field rather than an O(n) scan.
-    /// Empty when `contract.compliance_mode == false` (the validator
-    /// short-circuits the check, so the set is never consulted).
+    /// The set of top-level field names declared in the ontology, cached
+    /// here so a per-event undeclared-field check is an O(1) HashSet lookup
+    /// rather than rebuilding the set (or scanning the field list) on every
+    /// event. Always populated — used by the compliance-mode undeclared-
+    /// field check (RFC-004) here and by the egress leakage guard
+    /// (RFC-030, `src/egress.rs`), which are independent settings.
     pub declared_top_level_fields: HashSet<String>,
 }
 
@@ -281,16 +282,12 @@ impl CompiledContract {
             rule.check_shape().map_err(|e| anyhow::anyhow!(e))?;
         }
 
-        let declared_top_level_fields = if contract.compliance_mode {
-            contract
-                .ontology
-                .entities
-                .iter()
-                .map(|f| f.name.clone())
-                .collect()
-        } else {
-            HashSet::new()
-        };
+        let declared_top_level_fields = contract
+            .ontology
+            .entities
+            .iter()
+            .map(|f| f.name.clone())
+            .collect();
 
         Ok(CompiledContract {
             contract,
@@ -1653,6 +1650,28 @@ mod tests {
             .as_str()
             .unwrap()
             .starts_with("<array of 2000 items"));
+    }
+
+    #[test]
+    fn declared_top_level_fields_populated_regardless_of_compliance_mode() {
+        // `declared_top_level_fields` backs both the compliance-mode
+        // undeclared-field check here and the egress leakage guard
+        // (`src/egress.rs`), which is independent of `compliance_mode`.
+        // It must be populated even when compliance_mode is off.
+        let contract = make_simple_contract();
+        assert!(!contract.compliance_mode);
+        let compiled = CompiledContract::compile(contract).unwrap();
+        assert_eq!(
+            compiled.declared_top_level_fields,
+            compiled
+                .contract
+                .ontology
+                .entities
+                .iter()
+                .map(|f| f.name.clone())
+                .collect::<std::collections::HashSet<_>>()
+        );
+        assert!(!compiled.declared_top_level_fields.is_empty());
     }
 
     #[test]

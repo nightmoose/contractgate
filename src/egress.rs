@@ -1202,6 +1202,52 @@ mod tests {
         assert_eq!("egress", "egress");
         assert_eq!("ingress", "ingress");
     }
+
+    // -----------------------------------------------------------------------
+    // Perf: apply_egress_pii_pipeline on a wide contract over many records.
+    //
+    // Not run by default `cargo test` (ignored) — it is a manual throughput
+    // check, not a correctness test. Run with:
+    //   cargo test --release --bin contractgate-server -- --ignored --nocapture bench_egress_pipeline
+    // -----------------------------------------------------------------------
+    #[test]
+    #[ignore = "manual perf check, see comment"]
+    fn bench_egress_pipeline_wide_contract() {
+        use std::time::Instant;
+
+        const FIELD_COUNT: usize = 1_000;
+        const RECORD_COUNT: usize = 20_000;
+        const WARMUP: usize = 1_000;
+
+        let fields: Vec<FieldDefinition> = (0..FIELD_COUNT)
+            .map(|i| bare_field(&format!("field_{i}")))
+            .collect();
+        let c = compiled(EgressLeakageMode::Fail, fields);
+
+        let mut map = serde_json::Map::new();
+        for i in 0..FIELD_COUNT {
+            map.insert(format!("field_{i}"), json!("v"));
+        }
+        // One undeclared field so the leakage branch (the hot code this
+        // benchmark targets) actually runs on every call.
+        map.insert("undeclared_extra".into(), json!("leak"));
+        let event = Value::Object(map);
+
+        for _ in 0..WARMUP {
+            let _ = std::hint::black_box(apply_egress_pii_pipeline(&c, event.clone()));
+        }
+
+        let started = Instant::now();
+        for _ in 0..RECORD_COUNT {
+            let _ = std::hint::black_box(apply_egress_pii_pipeline(&c, event.clone()));
+        }
+        let elapsed = started.elapsed();
+        eprintln!(
+            "bench_egress_pipeline_wide_contract: fields={FIELD_COUNT} records={RECORD_COUNT} \
+             elapsed={elapsed:?} per_record={:?}",
+            elapsed / RECORD_COUNT as u32
+        );
+    }
 }
 
 /// D1: deprecated pin on egress — same status, code and message as ingest.
