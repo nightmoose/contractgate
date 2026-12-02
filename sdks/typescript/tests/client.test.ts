@@ -206,7 +206,7 @@ describe('Client', () => {
     assert.equal(urls[0].searchParams.get('on_fail'), 'quarantine');
   });
 
-  it('searchRelated — plan_limit is HTTPError 402', async () => {
+  it('searchRelated: plan_limit is HTTPError 402', async () => {
     const c = client(402, {
       error: 'plan_limit',
       code: 'plan_limit',
