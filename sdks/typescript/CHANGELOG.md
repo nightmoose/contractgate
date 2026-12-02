@@ -4,6 +4,7 @@ All notable changes to `@nightmoose/contractgate-sdk`.
 
 ## 0.4.3
 
+- `Client.searchRelated`, `searchDuplicates`, `searchSuggest`, and `searchReindex` (RFC-122 semantic contract search).
 - Version aligned with DataContractGate 0.4.3.
 
 ## 0.4.2 (2026-11-26)

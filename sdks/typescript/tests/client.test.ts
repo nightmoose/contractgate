@@ -206,6 +206,25 @@ describe('Client', () => {
     assert.equal(urls[0].searchParams.get('on_fail'), 'quarantine');
   });
 
+  it('searchRelated — GET with contract_id query', async () => {
+    let url = '';
+    const c = new Client({
+      baseUrl: 'http://localhost:8080',
+      apiKey: 'cg_test_key',
+      fetch: async (u) => {
+        url = String(u);
+        return new Response(JSON.stringify({ contract_id: CONTRACT_ID, results: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    });
+    await c.searchRelated({ contractId: CONTRACT_ID, limit: 3 });
+    assert.match(url, /\/contracts\/search\/related/);
+    assert.match(url, /contract_id=/);
+    assert.match(url, /limit=3/);
+  });
+
   it('ingest — plan_required is PlanRequiredError', async () => {
     const c = client(403, {
       error: 'plan_required',

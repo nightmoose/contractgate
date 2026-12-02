@@ -13,7 +13,7 @@ is closed cleanly:
 
 from __future__ import annotations
 
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 import httpx
 
@@ -258,6 +258,79 @@ class AsyncClient:
         spec = _t.build_synth_request(self._cfg, body, timeout=timeout)
         _, resp = await self._dispatch(spec)
         return resp
+
+    # ------------------------------------------------------------------
+    # Contract search (RFC-122)
+    # ------------------------------------------------------------------
+
+    async def search_related(
+        self,
+        *,
+        contract_id: str,
+        limit: Optional[int] = None,
+        timeout: Optional[float] = None,
+    ) -> Any:
+        params: Dict[str, Any] = {"contract_id": contract_id}
+        if limit is not None:
+            params["limit"] = limit
+        spec = _t.RequestSpec(
+            method="GET",
+            url=self._cfg.url("/contracts/search/related"),
+            headers=self._cfg.headers(),
+            params=params,
+            json_body=None,
+            timeout=timeout if timeout is not None else self._cfg.timeout,
+        )
+        _, body = await self._dispatch(spec)
+        return body
+
+    async def search_duplicates(
+        self,
+        *,
+        contract_id: str,
+        timeout: Optional[float] = None,
+    ) -> Any:
+        spec = _t.RequestSpec(
+            method="GET",
+            url=self._cfg.url("/contracts/search/duplicates"),
+            headers=self._cfg.headers(),
+            params={"contract_id": contract_id},
+            json_body=None,
+            timeout=timeout if timeout is not None else self._cfg.timeout,
+        )
+        _, body = await self._dispatch(spec)
+        return body
+
+    async def search_suggest(
+        self,
+        *,
+        samples: List[Any],
+        name: Optional[str] = None,
+        notes: Optional[str] = None,
+        timeout: Optional[float] = None,
+    ) -> Any:
+        spec = _t.RequestSpec(
+            method="POST",
+            url=self._cfg.url("/contracts/search/suggest"),
+            headers=self._cfg.headers(),
+            params=None,
+            json_body={"samples": samples, **({"name": name} if name else {}), **({"notes": notes} if notes else {})},
+            timeout=timeout if timeout is not None else self._cfg.timeout,
+        )
+        _, body = await self._dispatch(spec)
+        return body
+
+    async def search_reindex(self, *, timeout: Optional[float] = None) -> Any:
+        spec = _t.RequestSpec(
+            method="POST",
+            url=self._cfg.url("/contracts/search/reindex"),
+            headers=self._cfg.headers(),
+            params=None,
+            json_body={},
+            timeout=timeout if timeout is not None else self._cfg.timeout,
+        )
+        _, body = await self._dispatch(spec)
+        return body
 
     # ------------------------------------------------------------------
     # Internals
