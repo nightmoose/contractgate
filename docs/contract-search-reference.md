@@ -6,7 +6,7 @@ The feature is off on production until `CONTRACT_SEARCH_ENABLED` is set. Staging
 
 ## Plans
 
-Hosted Free and AISchemaGate Free receive HTTP 403 with `error` / `code` `plan_limit` and `resource` `contract_search`. Paid plans (`growth`, `impact`, `aisg_pro`, `enterprise`) and self-host are allowed. The body includes upgrade copy pointing at the pricing page.
+Hosted Free and AISchemaGate Free receive HTTP 402 with `error` / `code` `plan_limit` and `resource` `contract_search` (same shape as downstream impact analysis). Paid plans (`growth`, `impact`, `aisg_pro`, `enterprise`) and self-host are allowed. The body includes upgrade copy pointing at the pricing page. Older deployments may still answer 403 with the same JSON; clients should treat either status as a plan gate when `error` or `code` is `plan_limit`.
 
 ## Endpoints
 
@@ -49,6 +49,8 @@ await client.searchReindex();
 ```
 
 AISchemaGate SDK packages re-export the same client.
+
+On Free plans the search methods surface the gate as HTTP 402 with `error` / `code` `plan_limit` (the TypeScript and Python clients raise their generic HTTP error type with that status). MCP tools treat 402 like 404 or 503 and report search as unavailable rather than failing the call.
 
 ## MCP
 

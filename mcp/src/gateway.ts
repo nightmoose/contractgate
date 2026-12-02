@@ -141,7 +141,7 @@ export class Gateway {
     try {
       return await this.request(method, path, opts);
     } catch (err) {
-      if (err instanceof GatewayError && [403, 404, 503].includes(err.status)) {
+      if (err instanceof GatewayError && [402, 403, 404, 503].includes(err.status)) {
         return null;
       }
       throw err;

@@ -3,8 +3,29 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 
 from contractgate import Client
+from contractgate.exceptions import HTTPError
+
+
+def test_search_related_plan_limit_402():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            402,
+            json={
+                "error": "plan_limit",
+                "code": "plan_limit",
+                "resource": "contract_search",
+                "message": "upgrade",
+            },
+        )
+
+    client = Client(base_url="https://gw", api_key="k", transport=httpx.MockTransport(handler))
+    with pytest.raises(HTTPError) as ei:
+        client.search_related(contract_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+    assert ei.value.status == 402
+    client.close()
 
 
 def test_search_related_query():

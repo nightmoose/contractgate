@@ -92,6 +92,24 @@ test("find_similar_contracts by contract_id", async () => {
   assert.equal(out.search_available, true);
 });
 
+test("search endpoints treat 402 plan_limit as unavailable", async () => {
+  const id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+  const g = gw({
+    "GET /contracts/search/related": async () =>
+      Response.json(
+        {
+          error: "plan_limit",
+          code: "plan_limit",
+          resource: "contract_search",
+          message: "upgrade",
+        },
+        { status: 402 },
+      ),
+  });
+  const out = await g.searchRelated(id);
+  assert.equal(out, null);
+});
+
 test("validate_events ingest defaults to dry_run", async () => {
   const g = gw({
     "POST /v1/ingest/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa": async (req) => {

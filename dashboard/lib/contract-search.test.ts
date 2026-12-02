@@ -26,19 +26,27 @@ describe("capabilityFromStatus", () => {
     assert.equal(r.status, "not_indexed");
   });
 
-  it("maps plan_limit 403", () => {
-    const r = capabilityFromStatus(
-      403,
-      {
-        error: "plan_limit",
-        code: "plan_limit",
-        resource: "contract_search",
-        message: "upgrade",
-      },
-      (b) => b,
-    );
+  it("maps plan_limit 402", () => {
+    const body = {
+      error: "plan_limit",
+      code: "plan_limit",
+      resource: "contract_search",
+      message: "upgrade",
+    };
+    const r = capabilityFromStatus(402, body, (b) => b);
     assert.equal(r.status, "plan_limit");
     if (r.status === "plan_limit") assert.equal(r.message, "upgrade");
+  });
+
+  it("still maps legacy plan_limit 403", () => {
+    const body = {
+      error: "plan_limit",
+      code: "plan_limit",
+      resource: "contract_search",
+      message: "upgrade",
+    };
+    const r = capabilityFromStatus(403, body, (b) => b);
+    assert.equal(r.status, "plan_limit");
   });
 });
 

@@ -5,6 +5,7 @@ All notable changes to `@nightmoose/contractgate-sdk`.
 ## 0.4.3
 
 - `Client.searchRelated`, `searchDuplicates`, `searchSuggest`, and `searchReindex` (RFC-122 semantic contract search).
+- Free-plan search gates answer HTTP 402 with `plan_limit` (documented in `docs/contract-search-reference.md`); legacy 403 with the same body is still accepted by the dashboard and MCP.
 - Version aligned with DataContractGate 0.4.3.
 
 ## 0.4.2 (2026-11-26)

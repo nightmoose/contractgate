@@ -131,10 +131,8 @@ function isNotIndexed(status: number, body: Record<string, unknown> | null): boo
 }
 
 function isPlanLimit(status: number, body: Record<string, unknown> | null): boolean {
-  if (status === 403) {
-    return body?.error === "plan_limit" || body?.code === "plan_limit";
-  }
-  return false;
+  if (status !== 402 && status !== 403) return false;
+  return body?.error === "plan_limit" || body?.code === "plan_limit";
 }
 
 export function capabilityFromStatus<T>(
