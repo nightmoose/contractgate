@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Customer order long",
+  "description": "Order with expanded field names",
+  "ontology": {
+    "entities": [
+      {
+        "name": "customer_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "order_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "amount",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "placed_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

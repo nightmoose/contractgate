@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Energy meter",
+  "description": "Utility usage interval",
+  "ontology": {
+    "entities": [
+      {
+        "name": "meter_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "kwh",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "interval_start",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "interval_end",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

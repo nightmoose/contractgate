@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Inventory adjustment",
+  "description": "Stock level change",
+  "ontology": {
+    "entities": [
+      {
+        "name": "sku",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "warehouse_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "qty_delta",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "adjusted_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

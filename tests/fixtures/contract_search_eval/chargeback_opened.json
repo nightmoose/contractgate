@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Chargeback opened",
+  "description": "Dispute filed",
+  "ontology": {
+    "entities": [
+      {
+        "name": "dispute_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "payment_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "reason",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "opened_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "version": "1.0",
+  "name": "Screen applicant result",
+  "description": "Tool output for screening",
+  "ontology": {
+    "entities": [
+      {
+        "name": "decision",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "risk_score",
+        "type": "integer",
+        "required": true
+      }
+    ]
+  }
+}

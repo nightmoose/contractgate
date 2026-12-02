@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "API request",
+  "description": "Gateway access log",
+  "ontology": {
+    "entities": [
+      {
+        "name": "request_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "route",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "latency_ms",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

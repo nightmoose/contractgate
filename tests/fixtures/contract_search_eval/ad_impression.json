@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Ad impression",
+  "description": "Programmatic view",
+  "ontology": {
+    "entities": [
+      {
+        "name": "impression_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "campaign_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "cost",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "seen_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

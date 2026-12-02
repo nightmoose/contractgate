@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Order fulfilled",
+  "description": "Shipment dispatched for order",
+  "ontology": {
+    "entities": [
+      {
+        "name": "order_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "customer_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "shipped_at",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "carrier",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

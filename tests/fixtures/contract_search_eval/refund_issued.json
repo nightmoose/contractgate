@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Refund issued",
+  "description": "Money returned to payer",
+  "ontology": {
+    "entities": [
+      {
+        "name": "refund_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "payment_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "amount",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "refunded_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

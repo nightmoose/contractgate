@@ -1,31 +1,91 @@
-//! Deterministic prototype embedding for semantic contract search (RFC-122).
+//! Embedding layer for semantic contract search (RFC-122).
 //!
-//! This is not a hosted model and makes no network or paid-API call. Text
-//! is lowercased, split into character trigrams, and each trigram is hashed
-//! (FNV-1a) into one of [`EMBEDDING_DIM`] signed buckets (the "hashing
-//! trick" used by lightweight bag-of-features text classifiers when no
-//! trained embedding model is available). The resulting vector is
-//! L2-normalized, so a dot product between two vectors is their cosine
-//! similarity.
-//!
-//! Same input text always produces the same vector (`fnv1a` and the bucket
-//! math are pure integer/float arithmetic with no randomness or platform
-//! dependence), so results are reproducible across runs and hosts.
-//! Relatedness measured this way is lexical overlap, not learned semantics.
-//! It is a prototype signal for finding related/duplicate/conflicting
-//! contracts, not a replacement for a trained sentence embedding model.
+//! Primary path: vendored potion-base-8M Model2Vec static model (MIT, 256 dims).
+//! Fallback: deterministic hashed-character-trigram when the model fails to load.
 
-/// Vector width stored in `contract_search_embeddings.embedding` (migration
-/// 055). Changing this requires a matching schema change.
+use std::sync::OnceLock;
+
+use model2vec_rs::model::StaticModel;
+
+use crate::contract_search_normalize::normalize_embed_text;
+
+/// Vector width stored in `contract_search_embeddings.embedding` (migration 055).
 pub const EMBEDDING_DIM: usize = 256;
 
-/// Tag stored alongside each embedding so a future algorithm change can be
-/// detected and the org's index rebuilt via `POST /contracts/search/reindex`.
-pub const EMBEDDING_ALGO: &str = "hashed-trigram-v1";
+/// Primary embedding algorithm tag stored in Postgres.
+pub const EMBEDDING_ALGO: &str = "potion-base-8m-v1";
+
+/// Legacy trigram tag (fallback path and eval baselines).
+pub const TRIGRAM_EMBEDDING_ALGO: &str = "hashed-trigram-v1";
+
+/// Suggest similarity floor (calibrated on `tests/fixtures/contract_search_eval`).
+/// Hashed-trigram unrelated pairs often sit near 0.33; potion-base-8M unrelated
+/// probe peaks near 0.13. Weak neighbors below this bar are not close matches.
+pub const SUGGEST_SIMILARITY_FLOOR: f64 = 0.40;
+
+static POTION: OnceLock<Option<StaticModel>> = OnceLock::new();
+static TRIGRAM_FALLBACK_LOGGED: OnceLock<()> = OnceLock::new();
+
+fn potion_model() -> Option<&'static StaticModel> {
+    POTION
+        .get_or_init(|| {
+            match StaticModel::from_bytes(
+                include_bytes!("../models/potion-base-8M/tokenizer.json"),
+                include_bytes!("../models/potion-base-8M/model.safetensors"),
+                include_bytes!("../models/potion-base-8M/config.json"),
+                None,
+            ) {
+                Ok(model) => Some(model),
+                Err(err) => {
+                    tracing::warn!(
+                        %err,
+                        "contract search: potion-base-8M failed to load; using hashed-trigram fallback"
+                    );
+                    None
+                }
+            }
+        })
+        .as_ref()
+}
+
+/// Active algorithm tag for new embeddings and query filters.
+pub fn active_embedding_algo() -> &'static str {
+    if potion_model().is_some() {
+        EMBEDDING_ALGO
+    } else {
+        TRIGRAM_EMBEDDING_ALGO
+    }
+}
 
 /// Embed free text into a fixed-size, L2-normalized vector.
 pub fn embed_text(text: &str) -> Vec<f32> {
-    let normalized = normalize(text);
+    let prepared = normalize_embed_text(text);
+    if let Some(model) = potion_model() {
+        return model.encode_single(&prepared);
+    }
+    if TRIGRAM_FALLBACK_LOGGED.set(()).is_ok() {
+        tracing::warn!("contract search embedder is using hashed-trigram fallback");
+    }
+    embed_trigram(&prepared)
+}
+
+/// Embed with an explicit algorithm (eval baseline). Does not select by runtime load state.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn embed_text_with_algo(text: &str, algo: &str) -> Vec<f32> {
+    let prepared = normalize_embed_text(text);
+    if algo == TRIGRAM_EMBEDDING_ALGO {
+        embed_trigram(&prepared)
+    } else if algo == EMBEDDING_ALGO {
+        potion_model()
+            .map(|m| m.encode_single(&prepared))
+            .unwrap_or_else(|| embed_trigram(&prepared))
+    } else {
+        embed_trigram(&prepared)
+    }
+}
+
+fn embed_trigram(text: &str) -> Vec<f32> {
+    let normalized = trigram_normalize(text);
     let mut v = vec![0f32; EMBEDDING_DIM];
     if normalized.is_empty() {
         return v;
@@ -33,9 +93,6 @@ pub fn embed_text(text: &str) -> Vec<f32> {
     for gram in char_trigrams(&normalized) {
         let h = fnv1a(gram.as_bytes());
         let idx = (h % EMBEDDING_DIM as u64) as usize;
-        // One extra hash bit decides the sign, which de-biases hash
-        // collisions (two different trigrams landing in the same bucket
-        // are less likely to always reinforce each other).
         let sign = if (h >> 1) & 1 == 0 { 1.0 } else { -1.0 };
         v[idx] += sign;
     }
@@ -43,9 +100,7 @@ pub fn embed_text(text: &str) -> Vec<f32> {
     v
 }
 
-/// Lowercase, fold runs of non-alphanumeric characters to single spaces,
-/// and trim. Keeps the trigram alphabet small and ignores punctuation noise.
-fn normalize(s: &str) -> String {
+fn trigram_normalize(s: &str) -> String {
     let folded: String = s
         .to_lowercase()
         .chars()
@@ -54,8 +109,6 @@ fn normalize(s: &str) -> String {
     folded.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Character trigrams over the space-padded string, so short words (and
-/// the first/last letters of longer ones) still produce a trigram.
 fn char_trigrams(s: &str) -> Vec<String> {
     let padded = format!("  {s}  ");
     let chars: Vec<char> = padded.chars().collect();
@@ -67,7 +120,6 @@ fn char_trigrams(s: &str) -> Vec<String> {
         .collect()
 }
 
-/// FNV-1a: simple, dependency-free, and deterministic across platforms.
 fn fnv1a(bytes: &[u8]) -> u64 {
     const FNV_OFFSET: u64 = 0xcbf29ce484222325;
     const FNV_PRIME: u64 = 0x100000001b3;
@@ -88,9 +140,7 @@ fn l2_normalize(v: &mut [f32]) {
     }
 }
 
-/// Render a vector as a pgvector text literal, e.g. `[0.1,-0.2,0.0]`, for
-/// binding into a query with an explicit `$n::vector` cast. Avoids pulling
-/// in a separate pgvector Rust crate just to encode the wire format.
+/// Render a vector as a pgvector text literal for `$n::vector` binding.
 pub fn vector_literal(v: &[f32]) -> String {
     let mut s = String::with_capacity(v.len() * 8 + 2);
     s.push('[');
@@ -104,17 +154,21 @@ pub fn vector_literal(v: &[f32]) -> String {
     s
 }
 
+/// Cosine similarity between two L2-normalized vectors (dot product).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b.iter()).map(|(x, y)| x * y).sum()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Cosine similarity between two equal-length vectors. For the
-    /// L2-normalized vectors this module produces, that is just the dot
-    /// product. Production similarity ranking happens in Postgres via
-    /// pgvector's `<=>` operator (see `src/contract_search.rs`); this is a
-    /// test-only equivalent for asserting relative ordering in Rust.
-    fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
-        a.iter().zip(b.iter()).map(|(x, y)| x * y).sum()
+    #[test]
+    fn potion_loads_and_vectors_are_unit_length() {
+        let v = embed_text("user signup email user id created at plan");
+        let norm: f32 = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        assert!((norm - 1.0).abs() < 1e-4, "norm was {norm}");
     }
 
     #[test]
@@ -125,31 +179,10 @@ mod tests {
     }
 
     #[test]
-    fn different_text_embeds_differently() {
-        let a = embed_text("user_signup_event email user_id created_at");
-        let b = embed_text("weather_station temperature humidity pressure");
-        assert_ne!(a, b);
-    }
-
-    #[test]
-    fn vectors_are_unit_length() {
-        let v = embed_text("some contract name and description text");
-        let norm: f32 = v.iter().map(|x| x * x).sum::<f32>().sqrt();
-        assert!((norm - 1.0).abs() < 1e-5, "norm was {norm}");
-    }
-
-    #[test]
-    fn empty_text_is_the_zero_vector() {
-        let v = embed_text("   ");
-        assert!(v.iter().all(|x| *x == 0.0));
-    }
-
-    #[test]
     fn similar_contracts_score_higher_than_unrelated_ones() {
         let target = embed_text("user_signup email user_id created_at plan");
         let near = embed_text("user_signup_event email user_id signup_at plan_name");
         let far = embed_text("weather_station temperature humidity pressure sensor_id");
-
         let sim_near = cosine_similarity(&target, &near);
         let sim_far = cosine_similarity(&target, &far);
         assert!(

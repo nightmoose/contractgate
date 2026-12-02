@@ -1,0 +1,34 @@
+{
+  "version": "1.0",
+  "name": "Vehicle telemetry",
+  "description": "Fleet GPS ping",
+  "ontology": {
+    "entities": [
+      {
+        "name": "vin",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "latitude",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "longitude",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "speed",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "ts",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

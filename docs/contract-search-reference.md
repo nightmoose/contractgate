@@ -4,6 +4,8 @@ DataContractGate can find related contracts, flag likely duplicates and conflict
 
 The feature is off on production until `CONTRACT_SEARCH_ENABLED` is set. Staging enables it. Self-host needs migration `055_contract_search.sql` (pgvector). Without the table, routes return HTTP 503.
 
+Embeddings come from the vendored potion-base-8M Model2Vec model (MIT, 256 dims), no network call or paid API; a hashed-character-trigram vector is the fallback if the model fails to load. Each row records which `embedding_algo` produced it, so staging and production never compare vectors from different algorithms.
+
 ## Plans
 
 Hosted Free and AISchemaGate Free receive HTTP 402 with `error` / `code` `plan_limit` and `resource` `contract_search` (same shape as downstream impact analysis). Paid plans (`growth`, `impact`, `aisg_pro`, `enterprise`) and self-host are allowed. The body includes upgrade copy pointing at the pricing page. Older deployments may still answer 403 with the same JSON; clients should treat either status as a plan gate when `error` or `code` is `plan_limit`.
@@ -22,11 +24,11 @@ Likely duplicates and likely conflicts among high-similarity neighbors. Field di
 
 ### `POST /contracts/search/suggest`
 
-Body: `{ "name"?, "notes"?, "samples": [ {...}, ... ] }`. Infers a YAML sketch from the samples (same engine as `POST /contracts/infer`) and returns up to five nearest indexed contracts. When a similarity floor is configured, `close_match: false` means neighbors are not shown as real matches. Clients should treat a missing `close_match` as true.
+Body: `{ "name"?, "notes"?, "samples": [ {...}, ... ] }`. Infers a YAML sketch from the samples (same engine as `POST /contracts/infer`) and returns up to five nearest indexed contracts. `close_match` is `true` when the best candidate meets the similarity floor (0.40); `false` means the neighbors returned are not close enough to treat as real matches. Clients should treat a missing `close_match` as true.
 
 ### `POST /contracts/search/reindex`
 
-Rebuilds embeddings for every contract in the org that has a stable version. Manual repair; promote and delete also maintain the index when auto-index is enabled.
+Rebuilds embeddings for every contract in the org that has a stable version. Manual repair; promote and delete also keep the index current automatically while the feature is enabled. Rate limited, see Limits below.
 
 ## SDK
 
@@ -64,4 +66,4 @@ On Free plans the search methods surface the gate as HTTP 402 with `error` / `co
 
 ## Limits
 
-Reindex is rate limited per org on hosted plans. Suggest rejects empty `samples` and caps sample count on hosted plans. Related `limit` is clamped to 50.
+Reindex is limited to once per minute per org, on hosted and self-host alike; a call before the cooldown elapses returns HTTP 429. Suggest rejects empty `samples` and caps sample count. Related `limit` is clamped to 50.

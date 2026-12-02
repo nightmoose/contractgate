@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Game session",
+  "description": "Player online window",
+  "ontology": {
+    "entities": [
+      {
+        "name": "player_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "session_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "platform",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "started_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

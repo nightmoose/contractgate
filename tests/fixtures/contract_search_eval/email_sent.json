@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Email sent",
+  "description": "Transactional message",
+  "ontology": {
+    "entities": [
+      {
+        "name": "message_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "recipient",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "template",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "sent_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

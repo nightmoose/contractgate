@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Product catalog",
+  "description": "SKU master record",
+  "ontology": {
+    "entities": [
+      {
+        "name": "sku",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "title",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "price",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "category",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}
