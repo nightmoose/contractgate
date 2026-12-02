@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Payment capture",
+  "description": "Funds captured from auth",
+  "ontology": {
+    "entities": [
+      {
+        "name": "capture_amount",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "currency",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "payment_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "captured_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Search query",
+  "description": "Site search log",
+  "ontology": {
+    "entities": [
+      {
+        "name": "query_text",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "session_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "results_count",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "searched_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

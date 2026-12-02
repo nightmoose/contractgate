@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Invoice issued",
+  "description": "Billing document sent",
+  "ontology": {
+    "entities": [
+      {
+        "name": "invoice_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "customer_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "amount_due",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "issued_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

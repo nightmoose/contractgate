@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "User signup",
+  "description": "New account registration",
+  "ontology": {
+    "entities": [
+      {
+        "name": "email",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "user_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "plan",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "created_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "version": "1.0",
+  "name": "Screen applicant args",
+  "description": "Tool input for screening",
+  "ontology": {
+    "entities": [
+      {
+        "name": "applicant_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "resume_url",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

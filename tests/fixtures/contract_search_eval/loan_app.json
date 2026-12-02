@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Loan application",
+  "description": "Credit request intake",
+  "ontology": {
+    "entities": [
+      {
+        "name": "applicant_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "income",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "credit_score",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "requested_amount",
+        "type": "integer",
+        "required": true
+      }
+    ]
+  }
+}

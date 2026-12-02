@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Content flag",
+  "description": "Moderation signal",
+  "ontology": {
+    "entities": [
+      {
+        "name": "content_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "reason",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "reporter_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "flagged_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

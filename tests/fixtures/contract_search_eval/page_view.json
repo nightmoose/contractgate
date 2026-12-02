@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Page view",
+  "description": "Web analytics hit",
+  "ontology": {
+    "entities": [
+      {
+        "name": "session_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "url",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "referrer",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "viewed_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

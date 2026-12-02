@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Subscription renewed",
+  "description": "Recurring billing cycle",
+  "ontology": {
+    "entities": [
+      {
+        "name": "subscription_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "tier",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "renewed_at",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "amount",
+        "type": "integer",
+        "required": true
+      }
+    ]
+  }
+}

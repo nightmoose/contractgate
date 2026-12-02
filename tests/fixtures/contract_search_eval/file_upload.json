@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "File upload",
+  "description": "User media ingest",
+  "ontology": {
+    "entities": [
+      {
+        "name": "file_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "owner_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "mime_type",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "uploaded_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

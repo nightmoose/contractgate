@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "MRI slice",
+  "description": "Imaging study row",
+  "ontology": {
+    "entities": [
+      {
+        "name": "study_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "slice_num",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "modality",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "captured_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}
