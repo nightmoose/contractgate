@@ -51,6 +51,23 @@ const VERSION_STABLE = {
   compliance_mode: false,
 };
 
+const RELATED_DETAIL = {
+  id: RELATED_ID,
+  name: "user_signup",
+  description: null,
+  multi_stable_resolution: "strict",
+  created_at: "2026-04-01T00:00:00Z",
+  updated_at: "2026-04-01T00:00:00Z",
+  version_count: 1,
+  latest_stable_version: "1.0.0",
+};
+
+const RELATED_VERSION_STABLE = {
+  ...VERSION_STABLE,
+  id: "v-related-stable-id",
+  contract_id: RELATED_ID,
+};
+
 async function mockApiRoutes(page: import("@playwright/test").Page) {
   const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
 
@@ -75,6 +92,32 @@ async function mockApiRoutes(page: import("@playwright/test").Page) {
   });
 
   await page.route(`${API}/contracts/${CONTRACT_ID}/name-history`, (route: Route) => {
+    route.fulfill({
+      json: [
+        {
+          id: "nh-1",
+          contract_id: CONTRACT_ID,
+          old_name: "user_events_old",
+          new_name: "user_events",
+          changed_at: "2026-04-01T00:00:00Z",
+        },
+      ],
+    });
+  });
+
+  await page.route(`${API}/contracts/${RELATED_ID}`, (route: Route) => {
+    route.fulfill({ json: RELATED_DETAIL });
+  });
+
+  await page.route(`${API}/contracts/${RELATED_ID}/versions`, (route: Route) => {
+    route.fulfill({ json: VERSIONS });
+  });
+
+  await page.route(`${API}/contracts/${RELATED_ID}/versions/1.0.0`, (route: Route) => {
+    route.fulfill({ json: RELATED_VERSION_STABLE });
+  });
+
+  await page.route(`${API}/contracts/${RELATED_ID}/name-history`, (route: Route) => {
     route.fulfill({ json: [] });
   });
 
@@ -128,4 +171,28 @@ test("Related tab lists similar contracts", async ({ page }) => {
   await page.getByRole("button", { name: /^Related$/i }).click();
   await expect(page.getByText("user_signup")).toBeVisible();
   await expect(page.getByText("92%")).toBeVisible();
+});
+
+test("Switching contract via Related tab does not leak the previous contract's name history", async ({
+  page,
+}) => {
+  await mockApiRoutes(page);
+  await page.goto("/contracts");
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: /edit \/ view/i }).first().click();
+
+  // Load contract A's (user_events) name history first, so stale state is
+  // on the modal before we switch contracts underneath it.
+  await page.getByRole("button", { name: /^Versions\b/i }).click();
+  await expect(page.getByText("user_events_old")).toBeVisible();
+
+  // Switch to the related contract (user_signup) without closing the modal.
+  await page.getByRole("button", { name: /^Related$/i }).click();
+  await page.getByRole("button", { name: "user_signup" }).click();
+
+  // The new contract has no name history; the old contract's entry must
+  // not still be showing for it.
+  await page.getByRole("button", { name: /^Versions\b/i }).click();
+  await expect(page.getByText("user_events_old")).not.toBeVisible();
+  await expect(page.getByText(/has always been named.*user_signup/)).toBeVisible();
 });

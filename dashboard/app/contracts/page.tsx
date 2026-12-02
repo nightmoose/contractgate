@@ -2035,6 +2035,7 @@ function ContractsContent() {
     <div>
       {editingId && (
         <EditContractModal
+          key={editingId}
           contractId={editingId}
           onClose={() => setEditingId(null)}
           onSaved={() => setEditingId(null)}
