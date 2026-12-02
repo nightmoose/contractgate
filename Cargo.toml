@@ -216,6 +216,10 @@ jsonwebtoken = { version = "12", features = ["use_pem", "rust_crypto"] }
 # refresh task can replace it without blocking request handlers.
 arc-swap = "1"
 
+# RFC-122: vendored potion-base-8M static embeddings (MIT). hf-hub/ureq off.
+model2vec-rs = { version = "0.5.1", default-features = false, features = ["onig"] }
+tokenizers = { version = "0.21", default-features = false, features = ["onig"] }
+
 [dev-dependencies]
 axum-test = "21"
 tokio-test = "0.4"

@@ -105,7 +105,7 @@ bold "Suggest from a sample event..."
 SAMPLE_EVENT='{"name":"user_signup_demo","samples":[{"user_id":"u_demo_001","email":"demo@example.com","plan":"pro","signed_up_at":"2026-11-30T00:00:00Z"}]}'
 request POST "/contracts/search/suggest" "$SAMPLE_EVENT"
 if [[ "$STATUS" == "200" ]]; then
-  echo "$BODY" | jq -r '"  field_count=\(.field_count) sample_count=\(.sample_count)"'
+  echo "$BODY" | jq -r '"  field_count=\(.field_count) sample_count=\(.sample_count) close_match=\(.close_match) floor=\(.similarity_floor)"'
   echo "$BODY" | jq -r '.nearest[] | "  nearest: \(.name)  id=\(.contract_id)  similarity=\(.similarity)  overlapping_fields=\(.overlapping_fields)"'
 else
   red "  suggest failed ($STATUS)"

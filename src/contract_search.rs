@@ -5,11 +5,9 @@
 //! `KAFKA_ENABLED` in `src/kafka_ingress.rs`. When the flag is off every
 //! route here returns 404 before touching the database.
 //!
-//! Embeddings are a deterministic hashed-character-trigram vector
-//! (`src/contract_search_embed.rs`), not a hosted model: no network call,
-//! no paid API, same input always produces the same vector. Relatedness is
-//! lexical, not learned semantics. It is a prototype signal, not a trained
-//! embedding model.
+//! Embeddings default to vendored potion-base-8M (`src/contract_search_embed.rs`)
+//! with a hashed-trigram fallback when the model fails to load. Queries filter
+//! `embedding_algo` so staging and production rows never mix.
 //!
 //! Vectors are stored in Postgres via pgvector (migration 055), which is
 //! optional: a self-host or CI Postgres image without the extension never
@@ -31,19 +29,34 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
+use dashmap::DashMap;
+
 use crate::contract::{Contract, EgressLeakageMode, Ontology};
-use crate::contract_search_embed::{embed_text, vector_literal, EMBEDDING_ALGO};
+use crate::contract_search_embed::{
+    active_embedding_algo, embed_text, vector_literal, SUGGEST_SIMILARITY_FLOOR,
+};
+use crate::contract_search_index::{delete_stale_embedding_rows, upsert_contract_embedding};
+use crate::contract_search_normalize::field_name_tokens;
 use crate::error::{AppError, AppResult};
 use crate::AppState;
+
+/// Max samples accepted by suggest (per org request).
+const SUGGEST_MAX_SAMPLES: usize = 50;
+/// Max total JSON bytes across suggest samples.
+const SUGGEST_MAX_SAMPLE_BYTES: usize = 256 * 1024;
+/// Minimum spacing between reindex calls for one org.
+const REINDEX_MIN_INTERVAL: Duration = Duration::from_secs(60);
 
 const SCHEMA_MISSING: &str = "Semantic contract search is not available until migration \
 055_contract_search.sql installs the vector extension and its table.";
 
 /// How similar two contracts must be, and how much their field names must
 /// overlap, before either is surfaced as a likely duplicate or conflict.
-/// Below this bar a pair is just "related", not flagged.
+/// Calibrated on `tests/fixtures/contract_search_eval` (2026-12-02).
 const DUPLICATE_SIMILARITY_THRESHOLD: f32 = 0.85;
 const DUPLICATE_FIELD_OVERLAP_THRESHOLD: f64 = 0.5;
 
@@ -77,12 +90,47 @@ fn ensure_enabled() -> AppResult<()> {
     }
 }
 
-async fn schema_ready(pool: &PgPool) -> AppResult<bool> {
+pub async fn schema_ready(pool: &PgPool) -> AppResult<bool> {
     let ready: bool =
         sqlx::query_scalar("SELECT to_regclass('public.contract_search_embeddings') IS NOT NULL")
             .fetch_one(pool)
             .await?;
     Ok(ready)
+}
+
+static REINDEX_LAST: OnceLock<DashMap<Uuid, Instant>> = OnceLock::new();
+
+fn reindex_cooldown(org_id: Uuid) -> Result<(), AppError> {
+    let map = REINDEX_LAST.get_or_init(DashMap::new);
+    let now = Instant::now();
+    if let Some(entry) = map.get(&org_id) {
+        if now.duration_since(*entry) < REINDEX_MIN_INTERVAL {
+            return Err(AppError::RateLimitExceeded(
+                crate::rate_limit::RateLimitOutcome {
+                    allowed: false,
+                    rate: 1,
+                    limit: 1,
+                    remaining: 0,
+                    reset_unix: (chrono::Utc::now().timestamp() as u64)
+                        + REINDEX_MIN_INTERVAL.as_secs(),
+                    retry_after_ms: REINDEX_MIN_INTERVAL.as_millis() as u64,
+                },
+            ));
+        }
+    }
+    map.insert(org_id, now);
+    Ok(())
+}
+
+async fn ensure_contract_search_plan(
+    pool: &PgPool,
+    self_hosted: bool,
+    org_id: Uuid,
+) -> AppResult<()> {
+    let plan = crate::storage::get_org_plan(pool, org_id)
+        .await?
+        .unwrap_or_else(|| "free".to_string());
+    crate::plan::require_contract_search(self_hosted, &plan)
 }
 
 fn missing_schema() -> AppError {
@@ -159,9 +207,16 @@ fn field_summary_from_value(f: &Value) -> Option<FieldSummary> {
 /// Jaccard overlap of (lowercased) field name sets. 0.0 when either side
 /// has no fields at all, so an unindexed-looking contract never scores as
 /// a duplicate by accident.
+fn field_token_set(fields: &[FieldSummary]) -> HashSet<String> {
+    fields
+        .iter()
+        .flat_map(|f| field_name_tokens(&f.name))
+        .collect()
+}
+
 fn field_name_overlap(a: &[FieldSummary], b: &[FieldSummary]) -> f64 {
-    let a_names: HashSet<String> = a.iter().map(|f| f.name.to_lowercase()).collect();
-    let b_names: HashSet<String> = b.iter().map(|f| f.name.to_lowercase()).collect();
+    let a_names = field_token_set(a);
+    let b_names = field_token_set(b);
     if a_names.is_empty() || b_names.is_empty() {
         return 0.0;
     }
@@ -174,11 +229,17 @@ fn field_name_overlap(a: &[FieldSummary], b: &[FieldSummary]) -> f64 {
 /// in type, required-ness, pattern, or enum. An empty result means the
 /// overlapping fields agree everywhere they were compared.
 fn field_conflicts(a: &[FieldSummary], b: &[FieldSummary]) -> Vec<String> {
-    let b_by_name: HashMap<String, &FieldSummary> =
-        b.iter().map(|f| (f.name.to_lowercase(), f)).collect();
+    let mut b_by_tokens: HashMap<Vec<String>, &FieldSummary> = HashMap::new();
+    for f in b {
+        let mut tokens = field_name_tokens(&f.name);
+        tokens.sort();
+        b_by_tokens.insert(tokens, f);
+    }
     let mut conflicts = Vec::new();
     for fa in a {
-        let Some(fb) = b_by_name.get(&fa.name.to_lowercase()) else {
+        let mut tokens = field_name_tokens(&fa.name);
+        tokens.sort();
+        let Some(fb) = b_by_tokens.get(&tokens) else {
             continue;
         };
         if fa.field_type != fb.field_type {
@@ -266,16 +327,55 @@ async fn fetch_fields_for_contracts(
 /// The caller's indexed embedding for `contract_id`, as a pgvector text
 /// literal ready to rebind with a `$n::vector` cast. `None` when the
 /// contract has not been indexed (or does not belong to this org).
+type StaleEmbeddingRow = (
+    Uuid,
+    String,
+    Option<String>,
+    Uuid,
+    Option<serde_json::Value>,
+);
+
+async fn rebuild_stale_embeddings_for_org(pool: &PgPool, org_id: Uuid) -> AppResult<()> {
+    let algo = active_embedding_algo();
+    let rows: Vec<StaleEmbeddingRow> = sqlx::query_as(
+        "SELECT c.id, c.name, c.description, cv.id, cv.parsed_json
+         FROM contract_search_embeddings e
+         JOIN contracts c ON c.id = e.contract_id AND c.deleted_at IS NULL
+         JOIN contract_versions cv ON cv.id = e.contract_version_id AND cv.state = 'stable'
+         WHERE e.org_id = $1 AND e.embedding_algo <> $2",
+    )
+    .bind(org_id)
+    .bind(algo)
+    .fetch_all(pool)
+    .await?;
+    for (contract_id, name, description, version_id, parsed_json) in rows {
+        upsert_contract_embedding(
+            pool,
+            org_id,
+            contract_id,
+            version_id,
+            &name,
+            description.as_deref(),
+            parsed_json.as_ref(),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 async fn indexed_embedding_text(
     pool: &PgPool,
     org_id: Uuid,
     contract_id: Uuid,
 ) -> AppResult<Option<String>> {
+    let algo = active_embedding_algo();
     let row: Option<(String,)> = sqlx::query_as(
-        "SELECT embedding::text FROM contract_search_embeddings WHERE contract_id = $1 AND org_id = $2",
+        "SELECT embedding::text FROM contract_search_embeddings
+         WHERE contract_id = $1 AND org_id = $2 AND embedding_algo = $3",
     )
     .bind(contract_id)
     .bind(org_id)
+    .bind(algo)
     .fetch_optional(pool)
     .await?;
     Ok(row.map(|(t,)| t))
@@ -306,10 +406,13 @@ pub async fn related_handler(
 ) -> AppResult<Json<Value>> {
     ensure_enabled()?;
     let org_id = require_org(&state, optional_dev_org(&state, org_id, &headers))?;
+    ensure_contract_search_plan(&state.db, state.self_hosted, org_id).await?;
     if !schema_ready(&state.db).await? {
         return Err(missing_schema());
     }
+    rebuild_stale_embeddings_for_org(&state.db, org_id).await?;
     let limit = q.limit.unwrap_or(10).clamp(1, 50);
+    let algo = active_embedding_algo();
 
     let Some(embedding_text) = indexed_embedding_text(&state.db, org_id, q.contract_id).await?
     else {
@@ -321,7 +424,7 @@ pub async fn related_handler(
          FROM contract_search_embeddings e
          JOIN contracts c ON c.id = e.contract_id AND c.deleted_at IS NULL
          LEFT JOIN contract_versions cv ON cv.id = e.contract_version_id
-         WHERE e.org_id = $2 AND e.contract_id <> $3
+         WHERE e.org_id = $2 AND e.contract_id <> $3 AND e.embedding_algo = $5
          ORDER BY e.embedding <=> $1::vector
          LIMIT $4",
     )
@@ -329,11 +432,13 @@ pub async fn related_handler(
     .bind(org_id)
     .bind(q.contract_id)
     .bind(limit)
+    .bind(algo)
     .fetch_all(&state.db)
     .await?;
 
     Ok(Json(json!({
         "contract_id": q.contract_id,
+        "embedding_algo": algo,
         "results": rows.into_iter().map(|(id, name, version, similarity)| json!({
             "contract_id": id,
             "name": name,
@@ -360,9 +465,12 @@ pub async fn duplicates_handler(
 ) -> AppResult<Json<Value>> {
     ensure_enabled()?;
     let org_id = require_org(&state, optional_dev_org(&state, org_id, &headers))?;
+    ensure_contract_search_plan(&state.db, state.self_hosted, org_id).await?;
     if !schema_ready(&state.db).await? {
         return Err(missing_schema());
     }
+    rebuild_stale_embeddings_for_org(&state.db, org_id).await?;
+    let algo = active_embedding_algo();
 
     let Some(embedding_text) = indexed_embedding_text(&state.db, org_id, q.contract_id).await?
     else {
@@ -373,7 +481,7 @@ pub async fn duplicates_handler(
         "SELECT e.contract_id, c.name, 1 - (e.embedding <=> $1::vector) AS similarity
          FROM contract_search_embeddings e
          JOIN contracts c ON c.id = e.contract_id AND c.deleted_at IS NULL
-         WHERE e.org_id = $2 AND e.contract_id <> $3
+         WHERE e.org_id = $2 AND e.contract_id <> $3 AND e.embedding_algo = $5
          ORDER BY e.embedding <=> $1::vector
          LIMIT $4",
     )
@@ -381,6 +489,7 @@ pub async fn duplicates_handler(
     .bind(org_id)
     .bind(q.contract_id)
     .bind(CANDIDATE_POOL_SIZE)
+    .bind(algo)
     .fetch_all(&state.db)
     .await?;
 
@@ -444,13 +553,30 @@ pub async fn suggest_handler(
 ) -> AppResult<Json<Value>> {
     ensure_enabled()?;
     let org_id = require_org(&state, optional_dev_org(&state, org_id, &headers))?;
+    ensure_contract_search_plan(&state.db, state.self_hosted, org_id).await?;
     if !schema_ready(&state.db).await? {
         return Err(missing_schema());
     }
+    rebuild_stale_embeddings_for_org(&state.db, org_id).await?;
     if body.samples.is_empty() {
         return Err(AppError::BadRequest(
             "at least one sample is required".into(),
         ));
+    }
+    if body.samples.len() > SUGGEST_MAX_SAMPLES {
+        return Err(AppError::BadRequest(format!(
+            "at most {SUGGEST_MAX_SAMPLES} samples are allowed"
+        )));
+    }
+    let sample_bytes: usize = body
+        .samples
+        .iter()
+        .map(|s| serde_json::to_vec(s).map(|v| v.len()).unwrap_or(0))
+        .sum();
+    if sample_bytes > SUGGEST_MAX_SAMPLE_BYTES {
+        return Err(AppError::BadRequest(format!(
+            "sample payload exceeds {SUGGEST_MAX_SAMPLE_BYTES} bytes"
+        )));
     }
     for (i, s) in body.samples.iter().enumerate() {
         if !s.is_object() {
@@ -494,27 +620,39 @@ pub async fn suggest_handler(
         field_names.join(" ")
     );
     let literal = vector_literal(&embed_text(&text));
+    let algo = active_embedding_algo();
 
     let nearest: Vec<(Uuid, String, f64, Vec<String>)> = sqlx::query_as(
         "SELECT e.contract_id, c.name, 1 - (e.embedding <=> $1::vector) AS similarity, e.field_names
          FROM contract_search_embeddings e
          JOIN contracts c ON c.id = e.contract_id AND c.deleted_at IS NULL
-         WHERE e.org_id = $2
+         WHERE e.org_id = $2 AND e.embedding_algo = $3
          ORDER BY e.embedding <=> $1::vector
          LIMIT 5",
     )
     .bind(&literal)
     .bind(org_id)
+    .bind(algo)
     .fetch_all(&state.db)
     .await?;
 
-    let sample_field_set: HashSet<String> = field_names.iter().map(|f| f.to_lowercase()).collect();
+    let best_similarity = nearest.first().map(|(_, _, sim, _)| *sim).unwrap_or(0.0);
+    let close_match = best_similarity >= SUGGEST_SIMILARITY_FLOOR;
+
+    let sample_field_set: HashSet<String> = field_names
+        .iter()
+        .flat_map(|f| field_name_tokens(f))
+        .collect();
     let nearest_json: Vec<Value> = nearest
         .into_iter()
         .map(|(id, nname, similarity, other_fields)| {
             let overlapping_fields: Vec<String> = other_fields
                 .into_iter()
-                .filter(|f| sample_field_set.contains(&f.to_lowercase()))
+                .filter(|f| {
+                    field_name_tokens(f)
+                        .into_iter()
+                        .any(|t| sample_field_set.contains(&t))
+                })
                 .collect();
             json!({
                 "contract_id": id,
@@ -529,6 +667,9 @@ pub async fn suggest_handler(
         "field_count": field_names.len(),
         "sample_count": body.samples.len(),
         "yaml_sketch": yaml_sketch,
+        "close_match": close_match,
+        "similarity_floor": SUGGEST_SIMILARITY_FLOOR,
+        "embedding_algo": algo,
         "nearest": nearest_json,
     })))
 }
@@ -546,9 +687,13 @@ pub async fn reindex_handler(
 ) -> AppResult<Json<Value>> {
     ensure_enabled()?;
     let org_id = require_org(&state, optional_dev_org(&state, org_id, &headers))?;
+    ensure_contract_search_plan(&state.db, state.self_hosted, org_id).await?;
     if !schema_ready(&state.db).await? {
         return Err(missing_schema());
     }
+    reindex_cooldown(org_id)?;
+
+    let removed = delete_stale_embedding_rows(&state.db, org_id).await?;
 
     let rows: Vec<ReindexCandidateRow> = sqlx::query_as(
         "SELECT DISTINCT ON (c.id) c.id, c.name, c.description, cv.id, cv.parsed_json
@@ -570,51 +715,42 @@ pub async fn reindex_handler(
 
     let mut indexed: i64 = 0;
     for (contract_id, name, description, version_id, parsed_json) in &rows {
-        let fields = parsed_json
-            .as_ref()
-            .map(fields_from_parsed_json)
-            .unwrap_or_default();
-        let field_names: Vec<String> = fields.iter().map(|f| f.name.clone()).collect();
-        let text = format!(
-            "{} {} {}",
+        upsert_contract_embedding(
+            &state.db,
+            org_id,
+            *contract_id,
+            *version_id,
             name,
-            description.as_deref().unwrap_or(""),
-            field_names.join(" ")
-        );
-        let literal = vector_literal(&embed_text(&text));
-
-        sqlx::query(
-            "INSERT INTO contract_search_embeddings
-                (org_id, contract_id, contract_version_id, embedding, field_names, embedding_algo, indexed_at)
-             VALUES ($1, $2, $3, $4::vector, $5, $6, now())
-             ON CONFLICT (contract_id) DO UPDATE SET
-                org_id = EXCLUDED.org_id,
-                contract_version_id = EXCLUDED.contract_version_id,
-                embedding = EXCLUDED.embedding,
-                field_names = EXCLUDED.field_names,
-                embedding_algo = EXCLUDED.embedding_algo,
-                indexed_at = now()",
+            description.as_deref(),
+            parsed_json.as_ref(),
         )
-        .bind(org_id)
-        .bind(contract_id)
-        .bind(version_id)
-        .bind(&literal)
-        .bind(&field_names)
-        .bind(EMBEDDING_ALGO)
-        .execute(&state.db)
         .await?;
         indexed += 1;
     }
 
     Ok(Json(json!({
         "indexed": indexed,
+        "removed_stale_rows": removed,
         "skipped_no_stable_version": total_contracts - indexed,
         "total_contracts": total_contracts,
+        "embedding_algo": active_embedding_algo(),
     })))
 }
 
 pub fn merge_openapi(paths: &mut serde_json::Map<String, Value>) {
+    if !contract_search_enabled() {
+        return;
+    }
     let auth = json!([{ "ApiKeyAuth": [] }]);
+    let plan_limit = json!({
+        "description": "Hosted Free plans do not include contract search. error and code are plan_limit, resource is contract_search.",
+        "content": {"application/json": {"schema": {"type": "object", "properties": {
+            "error": {"type": "string", "const": "plan_limit"},
+            "code": {"type": "string", "const": "plan_limit"},
+            "resource": {"type": "string", "const": "contract_search"},
+            "message": {"type": "string"}
+        }}}}
+    });
     let missing = json!({
         "description": "Migration 055_contract_search.sql has not installed the vector extension/table on this database yet."
     });
@@ -646,6 +782,7 @@ pub fn merge_openapi(paths: &mut serde_json::Map<String, Value>) {
                     "results": {"type": "array", "items": result_schema.clone()}
                 }}}}},
                 "401": {"description": "Missing or invalid credentials"},
+                "402": plan_limit.clone(),
                 "404": not_indexed.clone(),
                 "503": missing.clone()
             },
@@ -668,6 +805,7 @@ pub fn merge_openapi(paths: &mut serde_json::Map<String, Value>) {
                     "likely_conflicts": {"type": "array", "items": {"type": "object"}}
                 }}}}},
                 "401": {"description": "Missing or invalid credentials"},
+                "402": plan_limit.clone(),
                 "404": not_indexed.clone(),
                 "503": missing.clone()
             },
@@ -694,6 +832,7 @@ pub fn merge_openapi(paths: &mut serde_json::Map<String, Value>) {
                 }}}}},
                 "400": {"description": "No samples, or a sample is not a JSON object"},
                 "401": {"description": "Missing or invalid credentials"},
+                "402": plan_limit.clone(),
                 "404": disabled.clone(),
                 "503": missing.clone()
             },
@@ -713,7 +852,9 @@ pub fn merge_openapi(paths: &mut serde_json::Map<String, Value>) {
                     "total_contracts": {"type": "integer"}
                 }}}}},
                 "401": {"description": "Missing or invalid credentials"},
+                "402": plan_limit.clone(),
                 "404": disabled.clone(),
+                "429": {"description": "Reindex was called within the last minute for this org"},
                 "503": missing.clone()
             },
             "security": auth.clone()
