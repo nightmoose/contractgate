@@ -48,6 +48,7 @@ const FULL_BUNDLE = [
   "zapier.md",
   "deploy-contract-reference.md",
   "csv-inference-reference.md",
+  "contract-search-reference.md",
   "quarantine-replay-reference.md",
   "drop-mode-reference.md",
   "pii-masking-reference.md",

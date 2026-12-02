@@ -65,7 +65,24 @@ Get a key at <https://app.datacontractgate.com/account>.
 | `description` | string | no |
 
 Write the returned `yaml_content` to `contracts/<name>.yaml` and review it
-before deploying. Inference is a starting point.
+before deploying. Inference is a starting point. When semantic search is enabled
+for your org, the response may also include `similar_contracts` (id, name,
+similarity).
+
+### `find_similar_contracts`
+
+Related, duplicate, and conflict search, or nearest neighbors from sample records.
+
+| Argument | Type | Required |
+|---|---|---|
+| `contract_id` | uuid | exactly one of `contract_id` / `samples` |
+| `samples` | object[] | exactly one of `contract_id` / `samples` |
+| `limit` | int | no, 1 to 50 (contract_id mode) |
+
+With `contract_id`, returns `related` and `duplicates` payloads when search is
+available. With `samples`, returns the suggest response including `nearest`.
+`search_available: false` when the feature is off, plan-gated, or migration 055
+is missing.
 
 ### `validate_events`
 

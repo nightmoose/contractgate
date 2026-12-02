@@ -1,0 +1,65 @@
+# Semantic contract search
+
+DataContractGate can find related contracts, flag likely duplicates and conflicts, and suggest neighbors when you infer a new shape from samples. AISchemaGate uses the same backend: before writing another `tool_name_args` / `tool_name_result` pair, search for an existing schema with overlapping fields.
+
+The feature is off on production until `CONTRACT_SEARCH_ENABLED` is set. Staging enables it. Self-host needs migration `055_contract_search.sql` (pgvector). Without the table, routes return HTTP 503.
+
+## Plans
+
+Hosted Free and AISchemaGate Free receive HTTP 403 with `error` / `code` `plan_limit` and `resource` `contract_search`. Paid plans (`growth`, `impact`, `aisg_pro`, `enterprise`) and self-host are allowed. The body includes upgrade copy pointing at the pricing page.
+
+## Endpoints
+
+All require the org API key (or dashboard Bearer token). Scoped to the caller org.
+
+### `GET /contracts/search/related?contract_id=&limit=`
+
+Nearest indexed contracts by embedding similarity (`limit` 1 to 50, default 10). The source contract must already be indexed.
+
+### `GET /contracts/search/duplicates?contract_id=`
+
+Likely duplicates and likely conflicts among high-similarity neighbors. Field disagreement on type, required, pattern, or enum becomes a conflict.
+
+### `POST /contracts/search/suggest`
+
+Body: `{ "name"?, "notes"?, "samples": [ {...}, ... ] }`. Infers a YAML sketch from the samples (same engine as `POST /contracts/infer`) and returns up to five nearest indexed contracts. When a similarity floor is configured, `close_match: false` means neighbors are not shown as real matches. Clients should treat a missing `close_match` as true.
+
+### `POST /contracts/search/reindex`
+
+Rebuilds embeddings for every contract in the org that has a stable version. Manual repair; promote and delete also maintain the index when auto-index is enabled.
+
+## SDK
+
+Python (`contractgate.Client`):
+
+```python
+cg.search_related(contract_id="...", limit=10)
+cg.search_duplicates(contract_id="...")
+cg.search_suggest(samples=[{"user_id": "x"}], name="user_events")
+cg.search_reindex()
+```
+
+TypeScript (`@nightmoose/contractgate-sdk`):
+
+```ts
+await client.searchRelated({ contractId, limit: 10 });
+await client.searchDuplicates({ contractId });
+await client.searchSuggest({ samples: [{ user_id: "x" }], name: "user_events" });
+await client.searchReindex();
+```
+
+AISchemaGate SDK packages re-export the same client.
+
+## MCP
+
+`find_similar_contracts` accepts either `contract_id` (related plus duplicates) or `samples` (suggest path). `infer_contract` may include a short `similar_contracts` list when search is available.
+
+## Examples
+
+**DataContractGate:** Before promoting a second `user_signup` contract, open the Related tab or call `search_duplicates` to see whether `user_registration` is a duplicate or a conflict on `email` type.
+
+**AISchemaGate:** Call `search_suggest` with a sample tool-call payload before authoring a new MCP tool schema. Reuse the existing `list_invoices_args` contract when similarity is high and field names overlap.
+
+## Limits
+
+Reindex is rate limited per org on hosted plans. Suggest rejects empty `samples` and caps sample count on hosted plans. Related `limit` is clamped to 50.
