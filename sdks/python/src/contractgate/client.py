@@ -300,7 +300,7 @@ class Client:
         limit: Optional[int] = None,
         timeout: Optional[float] = None,
     ) -> Any:
-        """``GET /contracts/search/related`` — nearest indexed contracts."""
+        """``GET /contracts/search/related``: nearest indexed contracts."""
         params: Dict[str, Any] = {"contract_id": contract_id}
         if limit is not None:
             params["limit"] = limit
@@ -321,7 +321,7 @@ class Client:
         contract_id: str,
         timeout: Optional[float] = None,
     ) -> Any:
-        """``GET /contracts/search/duplicates`` — likely duplicates and conflicts."""
+        """``GET /contracts/search/duplicates``: likely duplicates and conflicts."""
         spec = _t.RequestSpec(
             method="GET",
             url=self._cfg.url("/contracts/search/duplicates"),
@@ -341,7 +341,7 @@ class Client:
         notes: Optional[str] = None,
         timeout: Optional[float] = None,
     ) -> Any:
-        """``POST /contracts/search/suggest`` — sketch plus nearest contracts."""
+        """``POST /contracts/search/suggest``: sketch plus nearest contracts."""
         spec = _t.RequestSpec(
             method="POST",
             url=self._cfg.url("/contracts/search/suggest"),
@@ -354,7 +354,7 @@ class Client:
         return body
 
     def search_reindex(self, *, timeout: Optional[float] = None) -> Any:
-        """``POST /contracts/search/reindex`` — rebuild the org embedding index."""
+        """``POST /contracts/search/reindex``: rebuild the org embedding index."""
         spec = _t.RequestSpec(
             method="POST",
             url=self._cfg.url("/contracts/search/reindex"),

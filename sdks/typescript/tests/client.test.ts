@@ -206,7 +206,7 @@ describe('Client', () => {
     assert.equal(urls[0].searchParams.get('on_fail'), 'quarantine');
   });
 
-  it('searchRelated — GET with contract_id query', async () => {
+  it('searchRelated: GET with contract_id query', async () => {
     let url = '';
     const c = new Client({
       baseUrl: 'http://localhost:8080',
