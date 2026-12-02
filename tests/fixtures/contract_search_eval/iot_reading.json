@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Sensor reading",
+  "description": "Device telemetry sample",
+  "ontology": {
+    "entities": [
+      {
+        "name": "device_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "temperature",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "humidity",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "recorded_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Weather station",
+  "description": "Outdoor conditions",
+  "ontology": {
+    "entities": [
+      {
+        "name": "temperature",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "humidity",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "pressure",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "sensor_id",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

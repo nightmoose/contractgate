@@ -1,0 +1,34 @@
+{
+  "version": "1.0",
+  "name": "Order placed",
+  "description": "Checkout completed",
+  "ontology": {
+    "entities": [
+      {
+        "name": "order_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "customer_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "line_items",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "total_price",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "placed_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Cart abandoned",
+  "description": "Checkout left incomplete",
+  "ontology": {
+    "entities": [
+      {
+        "name": "cart_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "user_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "items_count",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "abandoned_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

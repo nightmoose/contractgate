@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Click event",
+  "description": "Marketing attribution",
+  "ontology": {
+    "entities": [
+      {
+        "name": "click_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "campaign_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "landing_url",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "clicked_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Batch job",
+  "description": "Scheduled ETL run",
+  "ontology": {
+    "entities": [
+      {
+        "name": "job_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "pipeline",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "records",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "finished_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

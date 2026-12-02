@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Fraud score",
+  "description": "Risk rating for txn",
+  "ontology": {
+    "entities": [
+      {
+        "name": "txn_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "score",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "rules_hit",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "scored_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}
