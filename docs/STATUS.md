@@ -121,7 +121,7 @@ them by name only.
 | 119 | [Batch SQL: dbt test export and check-table](rfcs/119-batch-sql-contracts.md) | Accepted |
 | 120 | [dbt YAML import and export](rfcs/120-dbt-yaml-converter.md) | Accepted |
 | 121 | [AISchemaGate MCP proxy demo](rfcs/121-aisg-mcp-proxy-demo.md) | Shipped (example) |
-| 122 | [Semantic contract search (prototype)](rfcs/122-semantic-contract-search.md) | Draft (staging only) |
+| 122 | [Semantic contract search (prototype)](rfcs/122-semantic-contract-search.md) | Enabled on staging and prod (paid plans) |
 
 ---
 
@@ -138,6 +138,8 @@ them by name only.
 | **Superseded** | Replaced by a later RFC listed in the notes column; kept for design context. |
 
 ---
+
+*2026-12-02: RFC-122: `CONTRACT_SEARCH_ENABLED` flag turned on in production `fly.toml` (paid plans; Free gets 402 plan_limit). Model potion-base-8M loads lazily on first use (about 70 MB). Rollback: set the flag to `false` or remove it from `fly.toml`. See `docs/rfcs/122-semantic-contract-search.md`.*
 
 *2026-12-02: RFC-122 phases 5 and 6: dashboard Related tab, promote and wizard similar-contract hints, shared `dashboard/lib/contract-search` client with plan and disable handling; MCP `find_similar_contracts` and `similar_contracts` on `infer_contract`; Python and TypeScript SDK search methods; `docs/contract-search-reference.md` and llms index entry. Backend flag and plan gate ship separately.*
 

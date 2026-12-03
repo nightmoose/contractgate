@@ -15,6 +15,10 @@ primary_region = 'iad'
   # Confluent Cloud account closed 2026-10-14: no Kafka consumers. Set to
   # 'true' only with a working broker + CONFLUENT_* secrets.
   KAFKA_ENABLED = 'false'
+  # RFC-122: semantic contract search, enabled on prod for paid plans (Free
+  # gets 402 plan_limit). Model potion-base-8M loads lazily on first use
+  # (about 70 MB). Rollback: set to 'false' or remove this line.
+  CONTRACT_SEARCH_ENABLED = 'true'
   # RFC-050: DASHBOARD_ORIGIN is intentionally NOT set here — it contains the
   # production origins and must be injected via fly secrets so it is never
   # committed to source control. Prod carries three origins per RFC-096
