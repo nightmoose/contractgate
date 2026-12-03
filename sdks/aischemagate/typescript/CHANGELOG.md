@@ -4,6 +4,8 @@ All notable changes to `@nightmoose/aischemagate`.
 
 ## Unreleased
 
+- Re-exports `@nightmoose/contractgate-sdk` search helpers (`searchRelated`, `searchDuplicates`, `searchSuggest`, `searchReindex`) from RFC-122.
+
 - `routeCheck()`, `RouteRecorder`, and `runRouteCheck()`: repeat-run route
   check. `routeCheck({apiKey, baseUrl, case, policy, traces, runs})` posts
   to `POST /route-check` and returns the result. `RouteRecorder` records one

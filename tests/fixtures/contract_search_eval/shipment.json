@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Shipment",
+  "description": "Parcel in transit",
+  "ontology": {
+    "entities": [
+      {
+        "name": "tracking_number",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "carrier",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "destination_address",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "shipped_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

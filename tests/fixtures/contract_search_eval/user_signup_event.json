@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "User signup event",
+  "description": "Fired when account is created",
+  "ontology": {
+    "entities": [
+      {
+        "name": "email",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "user_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "signup_at",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "plan_name",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

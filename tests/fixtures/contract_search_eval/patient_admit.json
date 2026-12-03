@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Patient admit",
+  "description": "Hospital intake",
+  "ontology": {
+    "entities": [
+      {
+        "name": "patient_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "ward",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "admitted_at",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "diagnosis_code",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

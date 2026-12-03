@@ -36,6 +36,11 @@ ignore = [
     "RUSTSEC-2026-0387",
     # chrono unmaintained, no patched release (direct dep + sqlx 0.8); suppressed 2026-11-19, revisit 2027-02-19.
     "RUSTSEC-2026-0543",
+    # Transitive via model2vec-rs -> tokenizers -> indicatif (progress bar only).
+    # Not used on the embedding hot path; unmaintained, not a known vuln.
+    "RUSTSEC-2025-0119",
+    # Transitive proc-macro via tokenizers; build-time only.
+    "RUSTSEC-2024-0436",
 ]
 
 [bans]

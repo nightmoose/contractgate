@@ -4,6 +4,8 @@ All notable changes to the `contractgate` Python SDK.
 
 ## 0.4.3
 
+- `Client.search_related`, `search_duplicates`, `search_suggest`, and `search_reindex` (RFC-122 semantic contract search), plus the same on `AsyncClient`.
+- Free-plan search gates answer HTTP 402 with `plan_limit` (see `docs/contract-search-reference.md`).
 - Version aligned with DataContractGate 0.4.3.
 
 ## 0.4.2 (2026-11-26)

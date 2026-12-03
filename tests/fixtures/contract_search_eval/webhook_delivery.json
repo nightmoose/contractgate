@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Webhook delivery",
+  "description": "Outbound HTTP callback",
+  "ontology": {
+    "entities": [
+      {
+        "name": "delivery_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "endpoint",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "status_code",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "delivered_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

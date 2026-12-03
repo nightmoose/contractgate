@@ -6,6 +6,7 @@ import { ConfigError, Gateway, GatewayError } from "./gateway.js";
 import {
   deployContract,
   egressValidate,
+  findSimilarContracts,
   getDropCounts,
   getQuarantine,
   inferContract,
@@ -213,6 +214,29 @@ export function createServer(opts: ServerOpts = {}): McpServer {
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
     async (args) => runTool(() => getDropCounts(gateway(opts), args)),
+  );
+
+  server.tool(
+    {
+      name: "find_similar_contracts",
+      title: "Find similar contracts",
+      description:
+        "Semantic search over stable contracts in your org. Pass contract_id for related, duplicate, and conflict lists; or pass sample records (same shape as infer_contract) for nearest matches. Returns search_available false when the feature is off or plan-gated.",
+      schema: z
+        .object({
+          contract_id: z.string().uuid().optional().describe("Indexed contract UUID"),
+          samples: z
+            .array(sample)
+            .optional()
+            .describe("Sample JSON objects, same as infer_contract"),
+          limit: z.number().int().min(1).max(50).optional().describe("Max neighbors (contract_id mode)"),
+        })
+        .refine((v) => Boolean(v.contract_id) !== Boolean(v.samples?.length), {
+          message: "Pass exactly one of contract_id or samples.",
+        }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    },
+    async (args) => runTool(() => findSimilarContracts(gateway(opts), args)),
   );
 
   server.prompt(

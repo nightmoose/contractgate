@@ -23,6 +23,13 @@ import {
   type OpenDataContract,
 } from "@/lib/api";
 import { EXAMPLE_YAML } from "./examples";
+import { SimilarContractsList } from "@/components/contracts/SimilarContractsList";
+import {
+  fetchSearchSuggest,
+  suggestShowsNeighbors,
+  type SuggestNeighbor,
+} from "@/lib/contract-search";
+import { csvRowsToSamples, samplesFromYamlSketch } from "@/lib/contract-search-samples";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -33,6 +40,7 @@ type WizardStep = "pick" | "catalog" | "csv" | "api" | "blank";
 interface Props {
   onClose: () => void;
   onCreated: () => void;
+  onOpenContract?: (contractId: string) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -273,7 +281,15 @@ function CatalogStep({ onCreated, onBack }: { onCreated: () => void; onBack: () 
 
 type CsvInputMode = "paste" | "upload";
 
-function CsvStep({ onCreated, onBack }: { onCreated: () => void; onBack: () => void }) {
+function CsvStep({
+  onCreated,
+  onBack,
+  onOpenContract,
+}: {
+  onCreated: () => void;
+  onBack: () => void;
+  onOpenContract?: (contractId: string) => void;
+}) {
   const [inputMode, setInputMode] = useState<CsvInputMode>("paste");
   const [csvText, setCsvText] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
@@ -285,6 +301,7 @@ function CsvStep({ onCreated, onBack }: { onCreated: () => void; onBack: () => v
   const [inferErr, setInferErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
+  const [similarNeighbors, setSimilarNeighbors] = useState<SuggestNeighbor[]>([]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -305,11 +322,19 @@ function CsvStep({ onCreated, onBack }: { onCreated: () => void; onBack: () => v
     const content = csvText.trim();
     if (!content) { setInferErr("Paste or upload a CSV first."); return; }
     setInferring(true); setInferErr(null); setGeneratedYaml(null);
+    setSimilarNeighbors([]);
     try {
       const res = await inferCsv({ name: contractName, csv_content: content });
       setGeneratedYaml(res.yaml_content);
       setFieldCount(res.field_count);
       setRowCount(res.sample_count);
+      const samples = csvRowsToSamples(content);
+      if (samples.length > 0) {
+        const suggested = await fetchSearchSuggest({ name: contractName, samples });
+        if (suggested.status === "ok" && suggestShowsNeighbors(suggested.data)) {
+          setSimilarNeighbors(suggested.data.nearest);
+        }
+      }
     } catch (e: unknown) {
       setInferErr(e instanceof Error ? e.message : String(e));
     } finally { setInferring(false); }
@@ -416,6 +441,14 @@ function CsvStep({ onCreated, onBack }: { onCreated: () => void; onBack: () => v
           {saveErr && (
             <p className="mt-2 text-xs text-red-400 bg-red-900/20 border border-red-800/40 rounded p-2">{saveErr}</p>
           )}
+          {similarNeighbors.length > 0 && (
+            <div className="mt-2">
+              <SimilarContractsList
+                neighbors={similarNeighbors}
+                onOpenContract={onOpenContract}
+              />
+            </div>
+          )}
         </div>
       </div>
 
@@ -458,7 +491,15 @@ function CsvStep({ onCreated, onBack }: { onCreated: () => void; onBack: () => v
 
 interface HeaderRow { key: string; value: string }
 
-function ApiStep({ onCreated, onBack }: { onCreated: () => void; onBack: () => void }) {
+function ApiStep({
+  onCreated,
+  onBack,
+  onOpenContract,
+}: {
+  onCreated: () => void;
+  onBack: () => void;
+  onOpenContract?: (contractId: string) => void;
+}) {
   const [url, setUrl] = useState("");
   const [contractName, setContractName] = useState("my_api_contract");
   const [headers, setHeaders] = useState<HeaderRow[]>([]);
@@ -471,6 +512,7 @@ function ApiStep({ onCreated, onBack }: { onCreated: () => void; onBack: () => v
   const [fetchErr, setFetchErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
+  const [similarNeighbors, setSimilarNeighbors] = useState<SuggestNeighbor[]>([]);
 
   const addHeader = () => setHeaders((h) => [...h, { key: "", value: "" }]);
   const removeHeader = (i: number) => setHeaders((h) => h.filter((_, idx) => idx !== i));
@@ -480,6 +522,7 @@ function ApiStep({ onCreated, onBack }: { onCreated: () => void; onBack: () => v
   const handleFetch = async () => {
     if (!url.trim()) { setFetchErr("URL is required."); return; }
     setFetching(true); setFetchErr(null); setGeneratedYaml(null);
+    setSimilarNeighbors([]);
     const hdrs: Record<string, string> = {};
     for (const { key, value } of headers) {
       if (key.trim()) hdrs[key.trim()] = value;
@@ -494,6 +537,13 @@ function ApiStep({ onCreated, onBack }: { onCreated: () => void; onBack: () => v
       setDetectedFormat(res.detected_format);
       setFieldCount(res.field_count);
       setRowCount(res.sample_count);
+      const samples = samplesFromYamlSketch(res.yaml_content);
+      if (samples.length > 0) {
+        const suggested = await fetchSearchSuggest({ name: contractName, samples });
+        if (suggested.status === "ok" && suggestShowsNeighbors(suggested.data)) {
+          setSimilarNeighbors(suggested.data.nearest);
+        }
+      }
     } catch (e: unknown) {
       setFetchErr(e instanceof Error ? e.message : String(e));
     } finally { setFetching(false); }
@@ -621,6 +671,14 @@ function ApiStep({ onCreated, onBack }: { onCreated: () => void; onBack: () => v
           {saveErr && (
             <p className="mt-2 text-xs text-red-400 bg-red-900/20 border border-red-800/40 rounded p-2">{saveErr}</p>
           )}
+          {similarNeighbors.length > 0 && (
+            <div className="mt-2">
+              <SimilarContractsList
+                neighbors={similarNeighbors}
+                onOpenContract={onOpenContract}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -707,7 +765,7 @@ function BlankStep({ onCreated, onBack }: { onCreated: () => void; onBack: () =>
 // Wizard shell
 // ---------------------------------------------------------------------------
 
-export function NewContractWizard({ onClose, onCreated }: Props) {
+export function NewContractWizard({ onClose, onCreated, onOpenContract }: Props) {
   const [step, setStep] = useState<WizardStep>("pick");
   const overlayRef = useRef<HTMLDivElement>(null);
 
@@ -758,10 +816,18 @@ export function NewContractWizard({ onClose, onCreated }: Props) {
             <CatalogStep onCreated={handleCreated} onBack={() => setStep("pick")} />
           )}
           {step === "csv" && (
-            <CsvStep onCreated={handleCreated} onBack={() => setStep("pick")} />
+            <CsvStep
+              onCreated={handleCreated}
+              onBack={() => setStep("pick")}
+              onOpenContract={onOpenContract}
+            />
           )}
           {step === "api" && (
-            <ApiStep onCreated={handleCreated} onBack={() => setStep("pick")} />
+            <ApiStep
+              onCreated={handleCreated}
+              onBack={() => setStep("pick")}
+              onOpenContract={onOpenContract}
+            />
           )}
           {step === "blank" && (
             <BlankStep onCreated={handleCreated} onBack={() => setStep("pick")} />

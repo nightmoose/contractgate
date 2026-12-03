@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Lab result",
+  "description": "Clinical measurement",
+  "ontology": {
+    "entities": [
+      {
+        "name": "patient_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "test_code",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "value",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "resulted_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

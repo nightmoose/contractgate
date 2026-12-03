@@ -1,0 +1,186 @@
+{
+  "contracts": [
+    "user_signup",
+    "user_signup_event",
+    "payments_txn",
+    "payment_capture",
+    "iot_reading",
+    "weather_station",
+    "order_placed",
+    "order_fulfilled",
+    "shipment",
+    "support_ticket",
+    "page_view",
+    "loan_app",
+    "invoice_issued",
+    "subscription_renewed",
+    "cart_abandoned",
+    "product_catalog",
+    "inventory_adjust",
+    "email_sent",
+    "sms_delivery",
+    "fraud_score",
+    "kyc_verified",
+    "refund_issued",
+    "chargeback_opened",
+    "webhook_delivery",
+    "api_request",
+    "batch_job",
+    "file_upload",
+    "search_query",
+    "ad_impression",
+    "click_event",
+    "mri_slice",
+    "mri_series",
+    "patient_admit",
+    "lab_result",
+    "vehicle_telemetry",
+    "energy_meter",
+    "game_session",
+    "content_flag",
+    "recommend_args",
+    "recommend_result",
+    "screen_applicant_args",
+    "screen_applicant_result",
+    "payments_txn_dup",
+    "payments_txn_conflict",
+    "cust_order",
+    "customer_order"
+  ],
+  "related_groups": [
+    [
+      "user_signup",
+      "user_signup_event"
+    ],
+    [
+      "order_placed",
+      "order_fulfilled"
+    ],
+    [
+      "mri_slice",
+      "mri_series"
+    ],
+    [
+      "recommend_args",
+      "recommend_result"
+    ],
+    [
+      "screen_applicant_args",
+      "screen_applicant_result"
+    ],
+    [
+      "payments_txn",
+      "payment_capture"
+    ],
+    [
+      "shipment",
+      "order_fulfilled"
+    ],
+    [
+      "iot_reading",
+      "vehicle_telemetry"
+    ],
+    [
+      "page_view",
+      "click_event"
+    ],
+    [
+      "subscription_renewed",
+      "invoice_issued"
+    ]
+  ],
+  "synonym_queries": [
+    {
+      "query": "client registration event mail tier joined",
+      "target": "user_signup"
+    },
+    {
+      "query": "purchase charge price money type credit card vendor",
+      "target": "payments_txn"
+    },
+    {
+      "query": "telemetry from thermometer gadget degrees moisture timestamp",
+      "target": "iot_reading"
+    },
+    {
+      "query": "basket checkout buyer items cost",
+      "target": "order_placed"
+    },
+    {
+      "query": "parcel delivery courier address dispatched",
+      "target": "shipment"
+    },
+    {
+      "query": "helpdesk case complainant urgency title",
+      "target": "support_ticket"
+    },
+    {
+      "query": "web visit browsing session link origin",
+      "target": "page_view"
+    },
+    {
+      "query": "credit request borrower salary score",
+      "target": "loan_app"
+    },
+    {
+      "query": "hospital patient intake ward admission diagnosis",
+      "target": "patient_admit"
+    },
+    {
+      "query": "marketing campaign view programmatic cost",
+      "target": "ad_impression"
+    }
+  ],
+  "duplicate_pairs": [
+    [
+      "payments_txn",
+      "payments_txn_dup"
+    ],
+    [
+      "cust_order",
+      "customer_order"
+    ]
+  ],
+  "conflict_pairs": [
+    [
+      "payments_txn",
+      "payments_txn_conflict"
+    ]
+  ],
+  "unrelated_pairs": [
+    [
+      "user_signup",
+      "weather_station"
+    ],
+    [
+      "loan_app",
+      "game_session"
+    ],
+    [
+      "invoice_issued",
+      "vehicle_telemetry"
+    ],
+    [
+      "lab_result",
+      "ad_impression"
+    ],
+    [
+      "product_catalog",
+      "mri_slice"
+    ]
+  ],
+  "false_duplicate_negatives": [
+    [
+      "email_sent",
+      "sms_delivery"
+    ],
+    [
+      "api_request",
+      "webhook_delivery"
+    ],
+    [
+      "search_query",
+      "page_view"
+    ]
+  ]
+}

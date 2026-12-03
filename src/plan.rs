@@ -163,6 +163,35 @@ pub fn require_impact_analysis(
     }
 }
 
+/// Hosted plans that may call semantic contract search (RFC-122 phases 1-4).
+pub fn contract_search_allowed(self_hosted: bool, plan: &str) -> bool {
+    self_hosted || is_paid(plan)
+}
+
+/// 402 body when the caller's plan does not include contract search.
+pub fn contract_search_upgrade_message() -> String {
+    format!(
+        "Semantic contract search is included with Pro plans and Enterprise. Upgrade at {PLAN_LIMIT_UPGRADE_URL}"
+    )
+}
+
+/// Gate for `/contracts/search/*`. Paid hosted plans and self-host are allowed.
+pub fn require_contract_search(
+    self_hosted: bool,
+    plan: &str,
+) -> Result<(), crate::error::AppError> {
+    if contract_search_allowed(self_hosted, plan) {
+        Ok(())
+    } else {
+        Err(crate::error::AppError::PlanResourceLimit {
+            resource: "contract_search",
+            limit: 0,
+            current: 0,
+            message: contract_search_upgrade_message(),
+        })
+    }
+}
+
 /// 402 body when a Pro + Impact import exceeds an asset or edge cap.
 pub fn impact_quota_message(what: &str, limit: i64) -> String {
     format!("{IMPACT_PLAN_NAME} allows {limit} {what}. This import is over that cap.")
@@ -935,6 +964,34 @@ mod tests {
         let sql = include_str!("../supabase/migrations/054_lineage_impact.sql");
         assert!(sql.contains("when p_plan in ('growth', 'aisg_pro', 'impact') then 90"));
         assert!(sql.contains("'impact'"));
+    }
+
+    #[test]
+    fn contract_search_plan_gate_matches_paid_plans() {
+        use axum::response::IntoResponse;
+        assert!(contract_search_allowed(true, "free"));
+        for plan in ["growth", "impact", "aisg_pro", "enterprise"] {
+            assert!(contract_search_allowed(false, plan), "{plan}");
+            assert!(require_contract_search(false, plan).is_ok(), "{plan}");
+        }
+        for plan in ["free", "aisg_free"] {
+            assert!(!contract_search_allowed(false, plan), "{plan}");
+            let err = require_contract_search(false, plan).expect_err(plan);
+            let response = err.into_response();
+            assert_eq!(
+                response.status(),
+                axum::http::StatusCode::PAYMENT_REQUIRED,
+                "{plan}"
+            );
+            let body = tokio::runtime::Runtime::new()
+                .unwrap()
+                .block_on(axum::body::to_bytes(response.into_body(), 4096))
+                .unwrap();
+            let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(value["error"], "plan_limit", "{plan}");
+            assert_eq!(value["code"], "plan_limit", "{plan}");
+            assert_eq!(value["resource"], "contract_search", "{plan}");
+        }
     }
 
     fn section<'a>(sql: &'a str, start: &str, end: &str) -> &'a str {
