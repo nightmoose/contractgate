@@ -15,6 +15,10 @@ primary_region = 'iad'
   # Confluent Cloud account closed 2026-10-14: no Kafka consumers. Set to
   # 'true' only with a working broker + CONFLUENT_* secrets.
   KAFKA_ENABLED = 'false'
+  # RFC-122: semantic contract search, enabled on prod for paid plans (Free
+  # gets 402 plan_limit). Model potion-base-8M loads lazily on first use
+  # (about 70 MB). Rollback: set to 'false' or remove this line.
+  CONTRACT_SEARCH_ENABLED = 'true'
   # RFC-050: DASHBOARD_ORIGIN is intentionally NOT set here — it contains the
   # production origins and must be injected via fly secrets so it is never
   # committed to source control. Prod carries three origins per RFC-096
@@ -38,9 +42,8 @@ primary_region = 'iad'
 [http_service]
   internal_port = 3001
   force_https = true
-  # Always-on for the spike: keep machines up so the first Show HN burst does
-  # not pay a cold-start. auto_start still brings a stopped machine back if one
-  # ever exits.
+  # Always-on: two machines, no auto-stop (Alex, Dec 2 2026 cost cut did
+  # not approve auto-stop). auto_start still brings a machine back if one exits.
   auto_stop_machines = 'off'
   auto_start_machines = true
   min_machines_running = 2
@@ -90,10 +93,9 @@ primary_region = 'iad'
   retries = 10
 
 [[vm]]
-  # performance-1x for the spike: a dedicated CPU holds p99 under load where a
-  # shared CPU would be throttled. 2048 MB gives headroom for the pool and
-  # per-request buffers; drop to 1024 if cost matters and the staging load test
-  # shows memory stays well under it.
-  cpu_kind = 'performance'
+  # Post-Show HN cost cut (Alex, Dec 2 2026): shared-cpu-1x / 512 MB.
+  # Two always-on machines remain (auto_stop off, min_machines_running=2).
+  # If 512 MB OOMs, bump to 1024 MB.
+  cpu_kind = 'shared'
   cpus = 1
-  memory_mb = 2048
+  memory_mb = 512
