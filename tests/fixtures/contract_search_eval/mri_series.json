@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "MRI series",
+  "description": "Imaging series header",
+  "ontology": {
+    "entities": [
+      {
+        "name": "study_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "series_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "modality",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "captured_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

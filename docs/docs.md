@@ -24,6 +24,7 @@ Validates events against a YAML contract (ontology, types, patterns, enums, comp
 - [MCP server](https://app.datacontractgate.com/mcp-reference.md): official stdio MCP package (`npx -y @nightmoose/contractgate-mcp-server`) with typed tools for infer, dry-run, deploy, and quarantine.
 - [Contract deploy](https://github.com/nightmoose/contractgate/blob/main/docs/deploy-contract-reference.md): `POST /contracts/deploy` and the `contractgate deploy-contract` CLI promote a contract to stable in one atomic step.
 - [CSV and URL inference](https://github.com/nightmoose/contractgate/blob/main/docs/csv-inference-reference.md): generate a draft contract from a CSV file or a public data URL.
+- [Semantic contract search](https://github.com/nightmoose/contractgate/blob/main/docs/contract-search-reference.md): related, duplicate, conflict, and suggest endpoints; MCP `find_similar_contracts`; SDK helpers.
 - [Readiness Review](https://github.com/nightmoose/contractgate/blob/main/docs/readiness-review-reference.md): `contractgate review` infers a draft contract from a CSV and writes a report of rejected rows with PII masked.
 - [Batch: Snowflake and Databricks](https://github.com/nightmoose/contractgate/blob/main/docs/batch-snowflake-databricks-reference.md): generate dbt tests and a `check-table` violation query from a contract.
 - [DataContractGate and dbt contracts](https://github.com/nightmoose/contractgate/blob/main/docs/datacontractgate-and-dbt-contracts.md): two-way converter between dbt model contracts and DataContractGate contracts, plus a drift check.

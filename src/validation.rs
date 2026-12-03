@@ -253,12 +253,21 @@ pub struct CompiledContract {
     /// `format_preserving` transform (the transform engine only reads this
     /// when it actually needs keying material).
     pub pii_salt: Vec<u8>,
-    /// RFC-004: the set of top-level field names declared in the ontology,
-    /// cached here so the compliance-mode undeclared-field check is an
-    /// O(1) HashSet lookup per incoming field rather than an O(n) scan.
-    /// Empty when `contract.compliance_mode == false` (the validator
-    /// short-circuits the check, so the set is never consulted).
+    /// The set of top-level field names declared in the ontology, cached
+    /// here so a per-event undeclared-field check is an O(1) HashSet lookup
+    /// rather than rebuilding the set (or scanning the field list) on every
+    /// event. Always populated: used by the compliance-mode undeclared-
+    /// field check (RFC-004) here and by the egress leakage guard
+    /// (RFC-030, `src/egress.rs`), which are independent settings.
     pub declared_top_level_fields: HashSet<String>,
+    /// field path → the string members of that field's `enum`, for enums
+    /// with at least [`ENUM_SET_MIN_LEN`] members. Keyed like `patterns`
+    /// (`lines[].sku` for array items). Lets the enum check on a string
+    /// value be a hash lookup instead of a scan of the whole list per
+    /// record. Empty when any field name contains `.`, `[` or `]` (paths
+    /// could then be ambiguous); paths two fields would share are left
+    /// out. Both cases keep the plain list scan.
+    pub enum_string_sets: HashMap<String, HashSet<String>>,
 }
 
 impl CompiledContract {
@@ -281,22 +290,30 @@ impl CompiledContract {
             rule.check_shape().map_err(|e| anyhow::anyhow!(e))?;
         }
 
-        let declared_top_level_fields = if contract.compliance_mode {
-            contract
-                .ontology
-                .entities
-                .iter()
-                .map(|f| f.name.clone())
-                .collect()
-        } else {
-            HashSet::new()
-        };
+        let declared_top_level_fields = contract
+            .ontology
+            .entities
+            .iter()
+            .map(|f| f.name.clone())
+            .collect();
+
+        let mut enum_string_sets = HashMap::new();
+        if !has_path_like_name(&contract.ontology.entities) {
+            let mut enum_paths_seen = HashSet::new();
+            compile_enum_sets(
+                &contract.ontology.entities,
+                "",
+                &mut enum_string_sets,
+                &mut enum_paths_seen,
+            );
+        }
 
         Ok(CompiledContract {
             contract,
             patterns,
             pii_salt,
             declared_top_level_fields,
+            enum_string_sets,
         })
     }
 }
@@ -357,6 +374,95 @@ fn compile_nested_patterns(
         }
     }
     Ok(())
+}
+
+/// Enums shorter than this keep the plain list scan, which is as fast as a
+/// hash lookup at that size.
+pub const ENUM_SET_MIN_LEN: usize = 16;
+
+/// True when any field name, at any depth, contains `.`, `[` or `]`. Such
+/// names can make two fields share a path string (and dotted names are
+/// also looked up as nested paths), so enum sets are not built for them.
+fn has_path_like_name(fields: &[FieldDefinition]) -> bool {
+    fn def_has(field: &FieldDefinition) -> bool {
+        field.properties.as_deref().is_some_and(has_path_like_name)
+            || field.items.as_deref().is_some_and(def_has)
+    }
+    fields
+        .iter()
+        .any(|f| f.name.contains(['.', '[', ']']) || def_has(f))
+}
+
+/// Walk fields the same way as [`compile_field_patterns`] and index the
+/// string members of each large `enum`. Every enum path is recorded in
+/// `seen`; a path reached twice (two sibling fields with the same name) is
+/// removed from `out` so neither field can be checked against the other's
+/// set.
+fn compile_enum_sets(
+    fields: &[FieldDefinition],
+    prefix: &str,
+    out: &mut HashMap<String, HashSet<String>>,
+    seen: &mut HashSet<String>,
+) {
+    for field in fields {
+        let path = if prefix.is_empty() {
+            field.name.clone()
+        } else {
+            format!("{}.{}", prefix, field.name)
+        };
+        index_enum(field, path, out, seen);
+    }
+}
+
+fn index_enum(
+    field: &FieldDefinition,
+    path: String,
+    out: &mut HashMap<String, HashSet<String>>,
+    seen: &mut HashSet<String>,
+) {
+    if let Some(allowed) = &field.allowed_values {
+        if !seen.insert(path.clone()) {
+            out.remove(&path);
+        } else if allowed.len() >= ENUM_SET_MIN_LEN {
+            let set = allowed
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect();
+            out.insert(path.clone(), set);
+        }
+    }
+    if field.field_type == FieldType::Object {
+        if let Some(props) = &field.properties {
+            compile_enum_sets(props, &path, out, seen);
+        }
+    }
+    if field.field_type == FieldType::Array {
+        if let Some(item) = &field.items {
+            index_enum(item, format!("{path}[]"), out, seen);
+        }
+    }
+}
+
+/// Whether `value` is one of the field's `enum` members. Same answer as
+/// `allowed.contains(value)`: a string value is looked up in the indexed
+/// string members when the path has a set, anything else scans the list.
+fn enum_allows(
+    allowed: &[Value],
+    value: &Value,
+    path: &str,
+    enum_sets: &HashMap<String, HashSet<String>>,
+) -> bool {
+    if let Value::String(s) = value {
+        let set = match enum_sets.get(path) {
+            Some(set) => Some(set),
+            None if path.contains('[') => enum_sets.get(wildcard_indexes(path).as_ref()),
+            None => None,
+        };
+        if let Some(set) = set {
+            return set.contains(s.as_str());
+        }
+    }
+    allowed.contains(value)
 }
 
 /// `lines[3].sku` becomes `lines[].sku`. Paths without an index are
@@ -478,6 +584,7 @@ fn validate_inner(
         event,
         "",
         &compiled.patterns,
+        &compiled.enum_string_sets,
         &mut violations,
         compiled.contract.null_as_absent,
     );
@@ -788,6 +895,7 @@ fn validate_fields(
     data: &Value,
     prefix: &str,
     patterns: &HashMap<String, Regex>,
+    enum_sets: &HashMap<String, HashSet<String>>,
     violations: &mut Vec<Violation>,
     null_as_absent: bool,
 ) {
@@ -839,7 +947,15 @@ fn validate_fields(
                 // Optional and absent — nothing to validate
             }
             Some(value) => {
-                validate_value(field, value, &path, patterns, violations, null_as_absent);
+                validate_value(
+                    field,
+                    value,
+                    &path,
+                    patterns,
+                    enum_sets,
+                    violations,
+                    null_as_absent,
+                );
             }
         }
     }
@@ -879,6 +995,7 @@ fn validate_value(
     value: &Value,
     path: &str,
     patterns: &HashMap<String, Regex>,
+    enum_sets: &HashMap<String, HashSet<String>>,
     violations: &mut Vec<Violation>,
     null_as_absent: bool,
 ) {
@@ -1059,7 +1176,7 @@ fn validate_value(
 
     // --- Enum check ---
     if let Some(allowed) = &field.allowed_values {
-        if !allowed.contains(value) {
+        if !enum_allows(allowed, value, path, enum_sets) {
             let allowed_str: Vec<String> = allowed.iter().map(|v| v.to_string()).collect();
             let joined = allowed_str.join(", ");
             violations.push(Violation {
@@ -1081,7 +1198,15 @@ fn validate_value(
     // --- Recurse into nested objects ---
     if field.field_type == FieldType::Object {
         if let Some(props) = &field.properties {
-            validate_fields(props, value, path, patterns, violations, null_as_absent);
+            validate_fields(
+                props,
+                value,
+                path,
+                patterns,
+                enum_sets,
+                violations,
+                null_as_absent,
+            );
         }
     }
 
@@ -1095,6 +1220,7 @@ fn validate_value(
                     item,
                     &item_path,
                     patterns,
+                    enum_sets,
                     violations,
                     null_as_absent,
                 );
@@ -1656,6 +1782,28 @@ mod tests {
     }
 
     #[test]
+    fn declared_top_level_fields_populated_regardless_of_compliance_mode() {
+        // `declared_top_level_fields` backs both the compliance-mode
+        // undeclared-field check here and the egress leakage guard
+        // (`src/egress.rs`), which is independent of `compliance_mode`.
+        // It must be populated even when compliance_mode is off.
+        let contract = make_simple_contract();
+        assert!(!contract.compliance_mode);
+        let compiled = CompiledContract::compile(contract).unwrap();
+        assert_eq!(
+            compiled.declared_top_level_fields,
+            compiled
+                .contract
+                .ontology
+                .entities
+                .iter()
+                .map(|f| f.name.clone())
+                .collect::<std::collections::HashSet<_>>()
+        );
+        assert!(!compiled.declared_top_level_fields.is_empty());
+    }
+
+    #[test]
     fn type_mismatch_suggestion_names_real_contract_settings() {
         let s = super::type_mismatch_suggestion("ts", "integer", &json!(1.5));
         assert!(s.contains("`type: number`"), "{s}");
@@ -2175,6 +2323,215 @@ ontology:
         assert_eq!(
             bad.violations[0].message,
             "Field 'when' value \"2026-10-15T12:00:00\" is not an RFC 3339 timestamp"
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Enum membership through the compiled string sets
+    // -----------------------------------------------------------------------
+
+    /// `n` enum members `v0..v{n-1}` as a YAML flow list, plus `extra`.
+    fn enum_list(n: usize, extra: &str) -> String {
+        let mut items: Vec<String> = (0..n).map(|i| format!("\"v{i}\"")).collect();
+        if !extra.is_empty() {
+            items.push(extra.to_string());
+        }
+        format!("[{}]", items.join(", "))
+    }
+
+    fn compile_yaml(yaml: &str) -> CompiledContract {
+        CompiledContract::compile(serde_yaml::from_str(yaml).unwrap()).unwrap()
+    }
+
+    fn enum_kinds(cc: &CompiledContract, event: Value) -> Vec<(String, ViolationKind)> {
+        validate(cc, &event)
+            .violations
+            .into_iter()
+            .map(|v| (v.field, v.kind))
+            .collect()
+    }
+
+    #[test]
+    fn large_enum_uses_set_and_matches_list_semantics() {
+        let yaml = format!(
+            r#"
+version: "1.0"
+name: "enums"
+ontology:
+  entities:
+    - name: code
+      type: any
+      required: false
+      enum: {big}
+    - name: small
+      type: string
+      required: false
+      enum: {small}
+    - name: obj
+      type: object
+      required: false
+      properties:
+        - name: inner
+          type: string
+          required: false
+          enum: {big_plain}
+    - name: lines
+      type: array
+      required: false
+      items:
+        name: line
+        type: object
+        properties:
+          - name: sku
+            type: string
+            required: false
+            enum: {big_plain}
+"#,
+            big = enum_list(40, "7"),
+            small = enum_list(3, ""),
+            big_plain = enum_list(40, ""),
+        );
+        let cc = compile_yaml(&yaml);
+
+        let code_set = cc.enum_string_sets.get("code").expect("large enum indexed");
+        assert_eq!(code_set.len(), 40, "only string members are indexed");
+        assert!(!cc.enum_string_sets.contains_key("small"));
+        assert!(cc.enum_string_sets.contains_key("obj.inner"));
+        assert!(cc.enum_string_sets.contains_key("lines[].sku"));
+
+        // Strings: member passes, non-member fails.
+        assert!(enum_kinds(&cc, json!({"code": "v39"})).is_empty());
+        assert_eq!(
+            enum_kinds(&cc, json!({"code": "v40"})),
+            vec![("code".into(), ViolationKind::EnumViolation)]
+        );
+        // Non-strings fall back to the list: number member passes, the
+        // string "7" and number 8 do not.
+        assert!(enum_kinds(&cc, json!({"code": 7})).is_empty());
+        assert_eq!(enum_kinds(&cc, json!({"code": "7"})).len(), 1);
+        assert_eq!(enum_kinds(&cc, json!({"code": 8})).len(), 1);
+        assert_eq!(enum_kinds(&cc, json!({"code": null})).len(), 1);
+
+        // Small enums keep the list scan with the same results.
+        assert!(enum_kinds(&cc, json!({"small": "v2"})).is_empty());
+        assert_eq!(enum_kinds(&cc, json!({"small": "v3"})).len(), 1);
+
+        // Nested object and array item paths.
+        assert!(enum_kinds(&cc, json!({"obj": {"inner": "v1"}})).is_empty());
+        assert_eq!(
+            enum_kinds(&cc, json!({"obj": {"inner": "zz"}})),
+            vec![("obj.inner".into(), ViolationKind::EnumViolation)]
+        );
+        assert_eq!(
+            enum_kinds(
+                &cc,
+                json!({"lines": [{"sku": "v0"}, {"sku": "nope"}, {"sku": "v39"}]})
+            ),
+            vec![("lines[1].sku".into(), ViolationKind::EnumViolation)]
+        );
+
+        // Violation text is unchanged (still lists every allowed value).
+        let v = &validate(&cc, &json!({"small": "x"})).violations[0];
+        assert_eq!(
+            v.message,
+            "Field 'small' value \"x\" not in allowed set: [\"v0\", \"v1\", \"v2\"]"
+        );
+    }
+
+    #[test]
+    fn enum_sets_skipped_for_path_like_names_and_duplicate_paths() {
+        let dotted = format!(
+            r#"
+version: "1.0"
+name: "dotted"
+ontology:
+  entities:
+    - name: "a.b"
+      type: string
+      required: false
+      enum: {big}
+"#,
+            big = enum_list(40, "")
+        );
+        let cc = compile_yaml(&dotted);
+        assert!(cc.enum_string_sets.is_empty());
+        assert!(enum_kinds(&cc, json!({"a.b": "v5"})).is_empty());
+        assert_eq!(enum_kinds(&cc, json!({"a.b": "x"})).len(), 1);
+
+        let dup = format!(
+            r#"
+version: "1.0"
+name: "dup"
+ontology:
+  entities:
+    - name: code
+      type: string
+      required: false
+      enum: {first}
+    - name: code
+      type: string
+      required: false
+      enum: {second}
+"#,
+            first = enum_list(40, ""),
+            second = enum_list(20, "\"other\"")
+        );
+        let cc = compile_yaml(&dup);
+        assert!(!cc.enum_string_sets.contains_key("code"));
+        // Each definition still checks its own list.
+        assert_eq!(enum_kinds(&cc, json!({"code": "v30"})).len(), 1);
+        assert_eq!(enum_kinds(&cc, json!({"code": "other"})).len(), 1);
+        assert!(enum_kinds(&cc, json!({"code": "v3"})).is_empty());
+    }
+
+    // Perf: enum checks on large enums over many records. Ignored by
+    // default; run with:
+    //   cargo test --release --lib -- --ignored --nocapture bench_validate_large_enums
+    #[test]
+    #[ignore = "manual perf check, see comment"]
+    fn bench_validate_large_enums() {
+        use std::time::Instant;
+
+        const ENUM_FIELDS: usize = 20;
+        const ENUM_LEN: usize = 1_000;
+        const RECORD_COUNT: usize = 100_000;
+
+        let members = enum_list(ENUM_LEN, "");
+        let mut yaml = String::from("version: \"1.0\"\nname: \"bench\"\nontology:\n  entities:\n");
+        for f in 0..ENUM_FIELDS {
+            yaml.push_str(&format!(
+                "    - name: f{f}\n      type: string\n      required: true\n      enum: {members}\n"
+            ));
+        }
+        let cc = compile_yaml(&yaml);
+
+        let events: Vec<Value> = (0..RECORD_COUNT)
+            .map(|r| {
+                let mut m = serde_json::Map::new();
+                for f in 0..ENUM_FIELDS {
+                    m.insert(
+                        format!("f{f}"),
+                        json!(format!("v{}", (r * 7 + f) % ENUM_LEN)),
+                    );
+                }
+                Value::Object(m)
+            })
+            .collect();
+
+        for e in events.iter().take(1_000) {
+            std::hint::black_box(validate(&cc, e));
+        }
+        let started = Instant::now();
+        let mut passed = 0usize;
+        for e in &events {
+            passed += validate(&cc, std::hint::black_box(e)).passed as usize;
+        }
+        let elapsed = started.elapsed();
+        assert_eq!(passed, RECORD_COUNT);
+        eprintln!(
+            "bench_validate_large_enums: enum_fields={ENUM_FIELDS} enum_len={ENUM_LEN} \
+             records={RECORD_COUNT} elapsed={elapsed:?} per_record={:?}",
+            elapsed / RECORD_COUNT as u32
         );
     }
 }

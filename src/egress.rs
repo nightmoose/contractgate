@@ -299,9 +299,10 @@ fn apply_egress_pii_pipeline(
 ) -> (TransformedPayload, Value, Vec<String>, Vec<Violation>) {
     // Step 1: RFC-004 transforms (drop/hash/mask/redact declared fields).
     // `for_storage` is the `TransformedPayload` that goes to audit/quarantine.
-    let for_storage = apply_transforms(compiled, raw.clone());
-    // Start the response value from the same transform output.
-    let transformed_val = apply_transforms(compiled, raw).into_inner();
+    let for_storage = apply_transforms(compiled, raw);
+    // Start the response value from the same transform output. Transforms
+    // are deterministic, so cloning the result equals a second pass.
+    let transformed_val = for_storage.as_value().clone();
 
     // Step 2: egress leakage guard on undeclared fields.
     let mode = compiled.contract.egress_leakage_mode;
@@ -309,14 +310,9 @@ fn apply_egress_pii_pipeline(
         return (for_storage, transformed_val, vec![], vec![]);
     }
 
-    // Build declared-fields set on the fly (small; no alloc pressure).
-    let declared: std::collections::HashSet<&str> = compiled
-        .contract
-        .ontology
-        .entities
-        .iter()
-        .map(|e| e.name.as_str())
-        .collect();
+    // Declared top-level names are cached on the compiled contract, so this
+    // check does not rebuild a set from the field list on every record.
+    let declared = &compiled.declared_top_level_fields;
 
     let mut obj = match transformed_val {
         Value::Object(map) => map,
@@ -534,8 +530,10 @@ pub async fn egress_handler(
     let mut cleaned_events: Vec<Value> = Vec::with_capacity(events.len());
     let mut stripped_fields_per_record: Vec<Vec<String>> = Vec::with_capacity(events.len());
     let mut leakage_violations_per_record: Vec<Vec<Violation>> = Vec::with_capacity(events.len());
-    for e in &events {
-        let (tp, ce, sf, lv) = apply_egress_pii_pipeline(&compiled, e.clone());
+    // `events` is not read again after this loop, so each record moves into
+    // the pipeline instead of being deep-cloned first.
+    for e in events {
+        let (tp, ce, sf, lv) = apply_egress_pii_pipeline(&compiled, e);
         transformed_payloads.push(tp);
         cleaned_events.push(ce);
         stripped_fields_per_record.push(sf);
@@ -558,7 +556,7 @@ pub async fn egress_handler(
         .collect();
 
     // --- Counts -------------------------------------------------------------
-    let total = events.len();
+    let total = cleaned_events.len();
     let passed_count = merged_results.iter().filter(|r| r.passed).count();
     let failed_count = total - passed_count;
     let any_fail = failed_count > 0;
@@ -932,6 +930,56 @@ mod tests {
         assert_eq!(cleaned["event_type"], "click");
     }
 
+    #[test]
+    fn leakage_guard_keeps_transformed_declared_fields_and_storage_matches() {
+        // The response starts from the same transform output as the stored
+        // form; only the leakage guard differs between them.
+        let c = compiled(
+            EgressLeakageMode::Fail,
+            vec![
+                bare_field("user_id"),
+                field_with_transform("email", TransformKind::Hash),
+                field_with_transform("token", TransformKind::Drop),
+            ],
+        );
+        let event = json!({
+            "user_id": "u1",
+            "email": "a@example.com",
+            "token": "secret",
+            "leaked": "x"
+        });
+        let (tp, cleaned, stripped, violations) = apply_egress_pii_pipeline(&c, event);
+
+        assert_eq!(stripped, vec!["leaked"]);
+        assert_eq!(violations.len(), 1);
+        assert_eq!(violations[0].field, "leaked");
+
+        let stored = tp.as_value();
+        assert_eq!(stored["leaked"], "x", "storage form is RFC-004 only");
+        assert!(stored.get("token").is_none());
+        assert_eq!(stored["email"], cleaned["email"]);
+        assert!(cleaned["email"]
+            .as_str()
+            .unwrap()
+            .starts_with("hmac-sha256:"));
+        assert_eq!(cleaned["user_id"], "u1");
+        assert!(cleaned.get("token").is_none());
+        assert!(cleaned.get("leaked").is_none());
+    }
+
+    #[test]
+    fn leakage_guard_same_result_with_compliance_mode_on() {
+        let mut c = compiled(EgressLeakageMode::Strip, vec![bare_field("user_id")]);
+        c.contract.compliance_mode = true;
+        let event = json!({ "user_id": "u1", "extra": 1 });
+        let (_tp, cleaned, stripped, violations) = apply_egress_pii_pipeline(&c, event);
+        // Compliance mode already strips `extra` in the transform step, so
+        // the leakage guard finds nothing left to strip.
+        assert!(stripped.is_empty());
+        assert!(violations.is_empty());
+        assert_eq!(cleaned, json!({ "user_id": "u1" }));
+    }
+
     // -----------------------------------------------------------------------
     // RFC-030: egress_leakage_mode = strip
     // -----------------------------------------------------------------------
@@ -1201,6 +1249,52 @@ mod tests {
         // Verify the &'static str values used in AuditEntryInsert / QuarantineEventInsert.
         assert_eq!("egress", "egress");
         assert_eq!("ingress", "ingress");
+    }
+
+    // -----------------------------------------------------------------------
+    // Perf: apply_egress_pii_pipeline on a wide contract over many records.
+    //
+    // Not run by default `cargo test` (ignored) — it is a manual throughput
+    // check, not a correctness test. Run with:
+    //   cargo test --release --bin contractgate-server -- --ignored --nocapture bench_egress_pipeline
+    // -----------------------------------------------------------------------
+    #[test]
+    #[ignore = "manual perf check, see comment"]
+    fn bench_egress_pipeline_wide_contract() {
+        use std::time::Instant;
+
+        const FIELD_COUNT: usize = 1_000;
+        const RECORD_COUNT: usize = 20_000;
+        const WARMUP: usize = 1_000;
+
+        let fields: Vec<FieldDefinition> = (0..FIELD_COUNT)
+            .map(|i| bare_field(&format!("field_{i}")))
+            .collect();
+        let c = compiled(EgressLeakageMode::Fail, fields);
+
+        let mut map = serde_json::Map::new();
+        for i in 0..FIELD_COUNT {
+            map.insert(format!("field_{i}"), json!("v"));
+        }
+        // One undeclared field so the leakage branch (the hot code this
+        // benchmark targets) actually runs on every call.
+        map.insert("undeclared_extra".into(), json!("leak"));
+        let event = Value::Object(map);
+
+        for _ in 0..WARMUP {
+            let _ = std::hint::black_box(apply_egress_pii_pipeline(&c, event.clone()));
+        }
+
+        let started = Instant::now();
+        for _ in 0..RECORD_COUNT {
+            let _ = std::hint::black_box(apply_egress_pii_pipeline(&c, event.clone()));
+        }
+        let elapsed = started.elapsed();
+        eprintln!(
+            "bench_egress_pipeline_wide_contract: fields={FIELD_COUNT} records={RECORD_COUNT} \
+             elapsed={elapsed:?} per_record={:?}",
+            elapsed / RECORD_COUNT as u32
+        );
     }
 }
 

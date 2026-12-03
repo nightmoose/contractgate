@@ -80,6 +80,7 @@ import { KinesisTab } from "./_tabs/kinesis";
 import { CollaborateTab } from "./_tabs/collaborate";
 import { OutboundTab } from "./_tabs/outbound";
 import { SynthTab } from "./_tabs/synth";
+import { RelatedPanel } from "./_tabs/related-panel";
 import {
   pickDefaultVersion,
   newestVersionString,
@@ -99,11 +100,13 @@ function EditContractModal({
   onClose,
   onSaved,
   onTestInPlayground,
+  onSwitchContract,
 }: {
   contractId: string;
   onClose: () => void;
   onSaved: () => void;
   onTestInPlayground: (yaml: string, contractId: string) => void;
+  onSwitchContract?: (contractId: string) => void;
 }) {
   const [contract, setContract] = useState<ContractResponse | null>(null);
   const [versions, setVersions] = useState<VersionSummary[]>([]);
@@ -143,7 +146,7 @@ function EditContractModal({
   const [publishModalOpen, setPublishModalOpen] = useState(false);
 
   // Modal-level tab state
-  type ModalTab = "yaml" | "versions" | "kafka" | "kinesis" | "collaborate" | "outbound" | "synth";
+  type ModalTab = "yaml" | "versions" | "related" | "kafka" | "kinesis" | "collaborate" | "outbound" | "synth";
   const [modalTab, setModalTab] = useState<ModalTab>("yaml");
 
   // RFC-030: egress leakage mode
@@ -452,6 +455,17 @@ function EditContractModal({
                 </span>
               )}
             </button>
+            <button
+              onClick={() => setModalTab("related")}
+              className={clsx(
+                "px-4 py-2 text-sm font-medium rounded-t-lg transition-colors border-b-2 -mb-px",
+                modalTab === "related"
+                  ? "text-slate-100 border-cyan-500"
+                  : "text-slate-500 hover:text-slate-300 border-transparent"
+              )}
+            >
+              {aisgModal ? "Related schemas" : "Related"}
+            </button>
             {!aisgModal && (<>
             <button
               onClick={() => setModalTab("kafka")}
@@ -584,6 +598,11 @@ function EditContractModal({
             <OutboundTab
               contractId={contractId}
               hasStableVersion={Boolean(contract?.latest_stable_version)}
+            />
+          ) : modalTab === "related" ? (
+            <RelatedPanel
+              contractId={contractId}
+              onOpenContract={onSwitchContract}
             />
           ) : (
             <VersionsTab
@@ -2016,10 +2035,12 @@ function ContractsContent() {
     <div>
       {editingId && (
         <EditContractModal
+          key={editingId}
           contractId={editingId}
           onClose={() => setEditingId(null)}
           onSaved={() => setEditingId(null)}
           onTestInPlayground={handleTestInPlayground}
+          onSwitchContract={(id) => setEditingId(id)}
         />
       )}
 
@@ -2261,6 +2282,10 @@ function ContractsContent() {
         <NewContractWizard
           onClose={() => setShowWizard(false)}
           onCreated={() => { setShowWizard(false); mutate("contracts"); }}
+          onOpenContract={(id) => {
+            setShowWizard(false);
+            setEditingId(id);
+          }}
         />
       )}
 

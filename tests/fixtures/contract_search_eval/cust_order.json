@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "Customer order",
+  "description": "Order with abbreviated ids",
+  "ontology": {
+    "entities": [
+      {
+        "name": "cust_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "order_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "amt",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "placed_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

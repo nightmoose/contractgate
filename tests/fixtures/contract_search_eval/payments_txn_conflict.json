@@ -1,0 +1,34 @@
+{
+  "version": "1.0",
+  "name": "Payment transaction conflict",
+  "description": "Card charge settled",
+  "ontology": {
+    "entities": [
+      {
+        "name": "amount",
+        "type": "float",
+        "required": true
+      },
+      {
+        "name": "currency",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "card_last4",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "merchant_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "charged_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

@@ -2772,8 +2772,16 @@ mod tests {
     /// (`{raw_id}` and `{contract_id}` are the same route).
     #[test]
     fn openapi_matches_router() {
-        let router = router_operations(include_str!("main.rs"));
+        // Search routes are omitted from the OpenAPI doc when the flag is off;
+        // enable it for this parity check because the router always registers them.
+        let prev = std::env::var("CONTRACT_SEARCH_ENABLED").ok();
+        std::env::set_var("CONTRACT_SEARCH_ENABLED", "true");
         let spec = spec_operations(&serde_json::from_str(&build_openapi()).unwrap());
+        match prev {
+            Some(v) => std::env::set_var("CONTRACT_SEARCH_ENABLED", v),
+            None => std::env::remove_var("CONTRACT_SEARCH_ENABLED"),
+        }
+        let router = router_operations(include_str!("main.rs"));
         let mut missing: Vec<String> = Vec::new();
         for (path, methods) in &router {
             match spec.get(path) {

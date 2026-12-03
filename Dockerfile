@@ -59,6 +59,7 @@ RUN mkdir -p src/bin \
 # vendor/fivetran-connector must be present because src/fivetran.rs embeds
 # connector.py and requirements.txt via include_str!("../vendor/fivetran-connector/…").
 COPY demo ./demo
+COPY models ./models
 COPY contracts ./contracts
 COPY vendor/fivetran-connector ./vendor/fivetran-connector
 COPY src ./src

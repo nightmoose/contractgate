@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "SMS delivery",
+  "description": "Text message status",
+  "ontology": {
+    "entities": [
+      {
+        "name": "message_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "phone",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "delivered_at",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

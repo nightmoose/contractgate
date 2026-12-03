@@ -37,3 +37,7 @@ This project uses third-party open-source libraries. Their licenses are
 listed in Cargo.lock (Rust crates) and dashboard/package-lock.json (npm
 packages). All dependencies are permissively licensed (MIT, Apache 2.0,
 BSD, ISC) unless otherwise noted in those lock files.
+
+The vendored potion-base-8M embedding weights under models/potion-base-8M/
+are MIT licensed (MinishLab). See models/potion-base-8M/LICENSE and
+models/potion-base-8M/SHA256SUMS.

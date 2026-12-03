@@ -5,7 +5,7 @@
  * RFC-020: extracted from page.tsx to support the _tabs/ split.
  */
 
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import clsx from "clsx";
 import type { VersionSummary } from "@/lib/api";
 export { TooltipWrap } from "@/components/help/TooltipWrap";
@@ -45,6 +45,7 @@ export function newestVersionString(vs: VersionSummary[]): string | null {
 export function ConfirmActionModal({
   title,
   body,
+  footer,
   confirmLabel,
   destructive,
   onConfirm,
@@ -52,6 +53,7 @@ export function ConfirmActionModal({
 }: {
   title: string;
   body: string;
+  footer?: ReactNode;
   confirmLabel: string;
   destructive: boolean;
   onConfirm: () => void;
@@ -72,6 +74,7 @@ export function ConfirmActionModal({
       <div className="bg-[#0f1623] border border-[#1f2937] rounded-2xl w-full max-w-md shadow-2xl p-6 space-y-4">
         <h3 className="text-base font-semibold text-slate-100">{title}</h3>
         <p className="text-sm text-slate-400 leading-relaxed whitespace-pre-wrap">{body}</p>
+        {footer}
         <div className="flex gap-3 justify-end pt-2">
           <button
             onClick={onCancel}

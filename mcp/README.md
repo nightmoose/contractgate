@@ -18,8 +18,9 @@ One server, two products, same API key:
   `payload` from the tool result, not the original body.
 - **DataContractGate** — infer and deploy data contracts, validate ingest
   (`validate_events` → `POST /v1/ingest/{id}`), including ODCS v3.1.0 and v3.2.0
-  contracts, and inspect quarantine (`get_quarantine`). Replay stays on the
-  HTTP API (`POST /contracts/{id}/quarantine/replay`).
+  contracts, and inspect quarantine (`get_quarantine`). `find_similar_contracts`
+  calls semantic search when enabled. Replay stays on the HTTP API
+  (`POST /contracts/{id}/quarantine/replay`).
 
 Registry metadata for the Official MCP Registry is [`server.json`](server.json).
 The `title` and `description` lead with AISchemaGate (`description` is the

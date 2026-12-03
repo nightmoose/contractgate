@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "name": "KYC verified",
+  "description": "Identity check passed",
+  "ontology": {
+    "entities": [
+      {
+        "name": "person_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "doc_type",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "verified_at",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "country",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}
