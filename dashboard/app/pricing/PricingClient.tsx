@@ -233,7 +233,7 @@ export default function PricingClient({ impactCheckout }: { impactCheckout: Impa
       <div className="text-center pt-4">
         <div className="inline-flex items-center gap-2 bg-green-900/30 border border-green-700/40 rounded-full px-3 py-1 text-xs text-green-400 font-medium mb-4">
           <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
-          Patent Pending · Rust-native · low-latency
+          Rust-native · low-latency
         </div>
         <HelpTarget id="page.pricing">
           <h1 className="text-4xl font-bold tracking-tight">
@@ -450,10 +450,6 @@ export default function PricingClient({ impactCheckout }: { impactCheckout: Impa
           {
             q: "Do you offer a trial?",
             a: "Cloud Free needs no credit card. The Pro trial asks for one at checkout, and you are not charged if you cancel before it ends. Enterprise prospects get a POC environment on request.",
-          },
-          {
-            q: "What does 'patent pending' mean for my stack?",
-            a: "The MIT License governs this code. The patent application covers the enforcement method as an invention and does not limit anyone's right to use this code under the MIT License.",
           },
           {
             q: "What's the difference between Self-Hosted Free and Cloud Free?",

@@ -2,7 +2,7 @@
 name = "contractgate"
 version = "0.4.3"
 edition = "2021"
-description = "High-performance semantic contract enforcement gateway (Patent Pending)"
+description = "High-performance semantic contract enforcement gateway"
 authors = ["DataContractGate Team"]
 license = "MIT"
 

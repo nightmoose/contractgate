@@ -5,7 +5,7 @@ reviewer. Every link below is a file in this repo. Last updated 2026-07-15.
 
 > Product one-liner: stop bad events **before** they hit the warehouse: semantic
 > contracts enforced at ingest, with quarantine/replay and sub-ms validation.
-> Patent pending.
+> Provisionals 63/933,703, 63/934,508, and 63/934,749 lapsed 9 Dec 2026 and were not converted.
 
 ## Product & architecture
 - [Architecture overview (one-pager + diagram)](../architecture-overview.md)
@@ -29,7 +29,7 @@ reviewer. Every link below is a file in this repo. Last updated 2026-07-15.
 - [LICENSE](../../LICENSE): MIT
 - [NOTICE](../../NOTICE): copyright
 - [IP assignment checklist](./ip-assignment-checklist.md): founder/contractor IP,
-  patent docket, trademarks (**owner action, see open items**)
+  patent docket (provisionals lapsed 9 Dec 2026, not converted), trademarks (**owner action, see open items**)
 - [Third-party Rust dependency licenses](./dependency-licenses.md): cargo-about
   inventory (regenerate: see file header)
 - [Dashboard (npm) dependency licenses](./dashboard-dependency-licenses.md):
@@ -54,8 +54,7 @@ These are known and tracked, not hidden:
 
 1. **IP assignment**: confirm founder + any contractor IP is assigned to the
    entity (see checklist). #1 acquirer check; not a code artifact.
-2. **Patent docket**: "Patent Pending" is asserted; capture serial no. / filing
-   date / counsel in the checklist.
+2. **Patent docket:** Provisionals 63/933,703, 63/934,508, and 63/934,749 lapsed 9 Dec 2026 and were not converted. Keep the serial numbers in the private record; do not assert Patent Pending.
 3. **SOC 2**: not started; treat as "posture + readiness," not a committed date.
 4. **npm copyleft note**: dashboard production tree includes optional
    `sharp`/libvips LGPL natives; documented in dashboard license inventory.

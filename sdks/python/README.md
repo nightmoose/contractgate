@@ -1,7 +1,7 @@
 # contractgate (Python SDK)
 
 First-party Python SDK for [DataContractGate][gw] — a high-performance
-semantic contract enforcement gateway (Patent Pending).
+semantic contract enforcement gateway.
 
 [gw]: https://datacontractgate.com
 
