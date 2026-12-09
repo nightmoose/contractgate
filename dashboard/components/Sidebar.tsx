@@ -173,11 +173,6 @@ export default function Sidebar() {
           <span className="text-xl font-bold text-green-400">{BRAND_NAME[brand]}</span>
           {aisg && <span className="text-[11px] text-slate-500">by DataContractGate</span>}
         </div>
-        <div className="mt-1 flex items-center gap-1">
-          <span className="text-xs bg-green-900/40 text-green-400 border border-green-700/50 px-2 py-0.5 rounded-full font-medium">
-            Patent Pending
-          </span>
-        </div>
         <p className="mt-2 text-xs text-slate-500">
           {BRAND_TAGLINE[brand]}
         </p>

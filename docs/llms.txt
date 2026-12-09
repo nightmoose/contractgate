@@ -4,7 +4,7 @@
 > gateway that validates every event against a rich YAML contract (ontology,
 > types, patterns, enums, glossary, computed metrics) and rejects, quarantines,
 > or masks bad data before it reaches a warehouse, lakehouse, or ML pipeline.
-> In-process validation of the passing stripe-charges catalog samples: p99 0.93 µs and 1,547,368 events/sec on one thread (measured 2026-11-10; `cargo run --release --bin contractgate-bench`, see ops/bench/README.md). Not HTTP latency. Patent pending.
+> In-process validation of the passing stripe-charges catalog samples: p99 0.93 µs and 1,547,368 events/sec on one thread (measured 2026-11-10; `cargo run --release --bin contractgate-bench`, see ops/bench/README.md). Not HTTP latency.
 
 AISchemaGate is the same gateway and engine, run on outbound model output and agent tool calls instead of inbound events: `POST /egress/{contract_id}`. See the AISchemaGate entries under Reference below.
 

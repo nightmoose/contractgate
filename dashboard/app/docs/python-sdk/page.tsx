@@ -540,7 +540,7 @@ assert vr.passed, vr.violations`}</Code>
           { q: "Q2 — Sync/async surface", a: "Separate Client and AsyncClient. Matches httpx's own pattern; avoids runtime-flag ambiguity at call sites." },
           { q: "Q3 — httpx pin", a: "httpx>=0.25,<1.0. Wide enough for adoption; the pre-1.0 caveat lives in the README. Bump to >=1.0 once httpx 1.x ships and is tested." },
           { q: "Q4 — Validator output equivalence", a: "Strict — byte-identical message text and field paths to the Rust validator. Locked via the shared tests/fixtures/parity/ corpus consumed by both pytest and a Rust integration test." },
-          { q: "Q5 — License", a: "MIT. Matches the gateway's existing code license intent. Patent-pending status is independent of the SDK's source license." },
+          { q: "Q5 — License", a: "MIT. Matches the gateway's existing code license." },
           { q: "Q6 — PII transforms in local validator", a: "No. Read-only validator. The per-contract pii_salt is never exposed to clients. The wire response's transformed_event field is what callers should rely on for 'what got stored'." },
         ].map(({ q, a }) => (
           <div key={q} className="border border-[#1f2937] rounded-lg p-4 bg-[#0d1117]">
