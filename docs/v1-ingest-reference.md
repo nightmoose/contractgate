@@ -188,7 +188,8 @@ span 100–200 ms). The same bucket applies to every authenticated route
 
 Add the `Idempotency-Key` header to make any request idempotent within a
 24-hour window. The key is opaque: use a UUID, transaction ID, or any
-unique string (max 255 chars).
+unique string (max 255 chars). Uniqueness is per org: two orgs may reuse
+the same key string without sharing a cached response.
 
 **Same key + same body → cached response:**
 ```
