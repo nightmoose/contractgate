@@ -56,6 +56,16 @@ from contractgate.llm import (
     extract_json,
 )
 
+# Older published contractgate builds do not export these yet. Keep the
+# package importable and surface them only when that release is installed.
+_streaming_exports = []
+try:
+    from contractgate.llm import CompletedField, StreamPart, StreamingOptions
+except ImportError:
+    pass
+else:
+    _streaming_exports = ["StreamPart", "CompletedField", "StreamingOptions"]
+
 from aischemagate.route_check import (
     RouteCheckResult,
     RouteRecorder,
@@ -112,6 +122,7 @@ __all__ = [
     "AsyncLLMGate",
     "LLMGateResult",
     "LLMResponseError",
+    *_streaming_exports,
     "extract_json",
     "MAX_RETRIES_CAP",
     # Repeat-run route check

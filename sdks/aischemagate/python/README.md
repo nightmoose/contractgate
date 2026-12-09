@@ -49,6 +49,8 @@ if result.ok:
 For Anthropic, call `gate.message(model="claude-sonnet-4-5", messages=[...])`.
 For vLLM / Ollama OpenAI-compat, call `gate.completion(...)` unchanged.
 
+Streaming checks (`stream=True` with `streaming`, and `gate.stream(...)`) arrive through the `LLMGate` re-export once the `contractgate` release that contains them is published. Import `StreamPart`, `CompletedField`, and `StreamingOptions` from `contractgate.llm` when that release is installed. See `docs/llm-sdk-reference.md`.
+
 ## Framework adapters
 
 Each adapter is an optional extra. `import aischemagate` does not import

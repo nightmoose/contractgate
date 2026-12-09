@@ -22,12 +22,20 @@ import json
 import re
 import warnings
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, AsyncIterator, Awaitable, Callable, Dict, Iterator, List, Mapping, Optional, Tuple, Union
 
 from contractgate.async_client import AsyncClient
 from contractgate.client import Client
+from contractgate.contract import Contract
 from contractgate.exceptions import ContractGateError, ValidationFailedError
 from contractgate.models import ContractResponse, EgressResponse, Violation, ViolationKind
+from contractgate.stream import (
+    IncrementalJsonParser,
+    aclose_provider_stream,
+    close_provider_stream,
+    extract_text_delta,
+)
+from contractgate.validator import validate_completed_field
 from contractgate.provenance import (
     ProvenanceCheck,
     ProvenanceFinding,
@@ -105,6 +113,45 @@ class LLMGateResult:
     raw_response: Any
     repair_hints: List[str] = field(default_factory=list)
     provenance: List[ProvenanceFinding] = field(default_factory=list)
+    # Streaming (RFC-123). Empty / false on the non-streaming path.
+    early_violations: List[Violation] = field(default_factory=list)
+    streamed: bool = False
+    aborted: bool = False
+
+
+class StreamingOptions(dict):
+    """Options for a streaming check. ``on_violation`` is ``flag`` or ``abort``.
+
+    ``flag`` (default) records an early violation and keeps reading.
+    ``abort`` stops the provider stream. Text already yielded stays yielded.
+    One egress call still runs at the end.
+    """
+
+
+@dataclass
+class CompletedField:
+    """A top-level field that closed in this chunk, with the early local check."""
+
+    path: str
+    value: Any
+    ok: bool
+    violations: List[Violation]
+
+
+@dataclass
+class StreamPart:
+    """One provider chunk, plus any fields that closed inside it.
+
+    ``result`` is set only on the last part. That part is the verdict.
+    """
+
+    chunk: Any
+    text: str
+    completed_fields: List[CompletedField]
+    violations: List[Violation]
+    aborted: bool
+    done: bool
+    result: Optional[LLMGateResult] = None
 
 
 # ---------------------------------------------------------------------------
@@ -394,6 +441,78 @@ def _provenance_applies(config: ProvenanceCheck, attempt: int) -> bool:
     return config.enabled and (config.scope == "all" or attempt > 1)
 
 
+def _stream_mode(streaming: Optional[Mapping[str, Any]]) -> str:
+    if streaming is None:
+        return "flag"
+    if not isinstance(streaming, dict):
+        raise LLMResponseError(
+            "streaming must be a dict with on_violation set to 'flag' or 'abort'"
+        )
+    mode = streaming.get("on_violation", "flag")
+    if mode not in ("flag", "abort"):
+        raise LLMResponseError("streaming on_violation must be 'flag' or 'abort'")
+    return str(mode)
+
+
+def _reject_stream_repair(auto_repair: bool) -> None:
+    if auto_repair:
+        raise LLMResponseError(
+            "auto_repair is not supported with streaming yet. "
+            "Run the stream without auto_repair. The final egress result is the verdict."
+        )
+
+
+def _annotate_fields(compiled: Any, parsed: List[Any]) -> Tuple[List[CompletedField], List[Violation]]:
+    completed: List[CompletedField] = []
+    violations: List[Violation] = []
+    for field in parsed:
+        if compiled is None:
+            completed.append(CompletedField(field.key, field.value, True, []))
+            continue
+        found = validate_completed_field(compiled, field.key, field.value)
+        completed.append(CompletedField(field.key, field.value, not found, found))
+        violations.extend(found)
+    return completed, violations
+
+
+async def _aprovenance_on_attempt(gate: Any, result: LLMGateResult, egress: EgressResponse, payload: Dict[str, Any], source: str, raw: Any) -> LLMGateResult:
+    """Async twin of :func:`_provenance_on_attempt`."""
+    if not (egress.failed == 0 and _provenance_applies(gate._provenance, 1)):
+        return result
+    found = unsupported_fields(payload, source, gate._provenance)
+    if not found:
+        return result
+    if gate._provenance.on_unsupported == "null":
+        for action, candidate in _cleared_candidates(payload, found):
+            cleared = await gate._egress(candidate)
+            if cleared.failed == 0:
+                findings = [ProvenanceFinding(n, v, action, 1) for n, v in found]
+                kept = _result_from_egress(cleared, raw_response=raw, attempts=1)
+                kept.provenance = findings
+                return kept
+    findings = [ProvenanceFinding(n, v, "failed", 1) for n, v in found]
+    return _provenance_failure(result, found, findings)
+
+
+def _provenance_on_attempt(gate: Any, result: LLMGateResult, egress: EgressResponse, payload: Dict[str, Any], source: str, raw: Any) -> LLMGateResult:
+    """Provenance for attempt 1, the same rules as the non-stream loop."""
+    if not (egress.failed == 0 and _provenance_applies(gate._provenance, 1)):
+        return result
+    found = unsupported_fields(payload, source, gate._provenance)
+    if not found:
+        return result
+    if gate._provenance.on_unsupported == "null":
+        for action, candidate in _cleared_candidates(payload, found):
+            cleared = gate._egress(candidate)
+            if cleared.failed == 0:
+                findings = [ProvenanceFinding(n, v, action, 1) for n, v in found]
+                kept = _result_from_egress(cleared, raw_response=raw, attempts=1)
+                kept.provenance = findings
+                return kept
+    findings = [ProvenanceFinding(n, v, "failed", 1) for n, v in found]
+    return _provenance_failure(result, found, findings)
+
+
 # ---------------------------------------------------------------------------
 # Sync gate
 # ---------------------------------------------------------------------------
@@ -460,12 +579,38 @@ class LLMGate:
         messages: List[Dict[str, Any]],
         auto_repair: bool = False,
         source_text: Optional[str] = None,
+        stream: bool = False,
+        streaming: Optional[Mapping[str, Any]] = None,
         **provider_kwargs: Any,
-    ) -> LLMGateResult:
+    ) -> Union[LLMGateResult, Iterator[StreamPart]]:
         """OpenAI-protocol wrapper. Calls ``llm.chat.completions.create``.
 
         Works unchanged for vLLM and OpenAI-compatible Ollama endpoints.
+
+        ``stream=True`` without ``streaming`` raises ``LLMResponseError``,
+        the same as before. Pass ``streaming={"on_violation": "flag"}``
+        (or ``"abort"``) to stream. ``streaming`` without ``stream=True``
+        also raises. ``auto_repair`` is not supported on a stream.
         """
+        if streaming is not None and not stream:
+            raise LLMResponseError(
+                "streaming requires stream=True. Pass both, or call "
+                "gate.stream() with a stream you already opened."
+            )
+        if stream and streaming is None:
+            self._reject_stream_kwarg({"stream": True})
+        if stream:
+            _require_llm(self._llm)
+            _reject_stream_repair(auto_repair)
+            mode = _stream_mode(streaming)
+            provider_kwargs = dict(provider_kwargs)
+            provider_kwargs["stream"] = True
+            provider_stream = self._llm.chat.completions.create(
+                model=model, messages=messages, **provider_kwargs
+            )
+            return self._iter_stream(
+                provider_stream, mode, messages=messages, source_text=source_text
+            )
         self._reject_stream_kwarg(provider_kwargs)
         _require_llm(self._llm)
 
@@ -484,9 +629,36 @@ class LLMGate:
         max_tokens: int = 1024,
         auto_repair: bool = False,
         source_text: Optional[str] = None,
+        stream: bool = False,
+        streaming: Optional[Mapping[str, Any]] = None,
         **provider_kwargs: Any,
-    ) -> LLMGateResult:
-        """Anthropic-protocol wrapper. Calls ``llm.messages.create``."""
+    ) -> Union[LLMGateResult, Iterator[StreamPart]]:
+        """Anthropic-protocol wrapper. Calls ``llm.messages.create``.
+
+        Streaming rules match :meth:`completion`.
+        """
+        if streaming is not None and not stream:
+            raise LLMResponseError(
+                "streaming requires stream=True. Pass both, or call "
+                "gate.stream() with a stream you already opened."
+            )
+        if stream and streaming is None:
+            self._reject_stream_kwarg({"stream": True})
+        if stream:
+            _require_llm(self._llm)
+            _reject_stream_repair(auto_repair)
+            mode = _stream_mode(streaming)
+            provider_kwargs = dict(provider_kwargs)
+            provider_kwargs["stream"] = True
+            provider_stream = self._llm.messages.create(
+                model=model,
+                messages=messages,
+                max_tokens=max_tokens,
+                **provider_kwargs,
+            )
+            return self._iter_stream(
+                provider_stream, mode, messages=messages, source_text=source_text
+            )
         self._reject_stream_kwarg(provider_kwargs)
         _require_llm(self._llm)
 
@@ -499,6 +671,100 @@ class LLMGate:
             )
 
         return self._run_loop(messages, call, auto_repair=auto_repair, source_text=source_text)
+
+    def stream(
+        self,
+        provider_stream: Any,
+        streaming: Optional[Mapping[str, Any]] = None,
+    ) -> Iterator[StreamPart]:
+        """Wrap a provider stream the caller already opened.
+
+        ``streaming`` defaults to ``{"on_violation": "flag"}``.
+        """
+        return self._iter_stream(
+            provider_stream, _stream_mode(streaming), messages=None, source_text=None
+        )
+
+    def _load_stream_contract(self):
+        """Fetch and compile once per gate. A fetch failure disables early checks."""
+        if getattr(self, "_stream_ready", False):
+            return self._stream_compiled
+        self._stream_ready = True
+        self._stream_compiled = None
+        try:
+            cid = self._resolve(self._contract_id)
+            if self._version:
+                ver = self._client.get_version(cid, self._version)
+            else:
+                ver = self._client.get_latest_stable(cid)
+            self._stream_compiled = Contract.from_yaml(ver.yaml_content).compile()
+        except Exception:
+            warnings.warn(
+                "Could not load the contract for early stream checks. "
+                "Streaming continues and the final egress call is the verdict.",
+                UserWarning,
+                stacklevel=3,
+            )
+        return self._stream_compiled
+
+    def _iter_stream(
+        self,
+        provider_stream: Any,
+        mode: str,
+        *,
+        messages: Optional[List[Dict[str, Any]]],
+        source_text: Optional[str],
+    ) -> Iterator[StreamPart]:
+        parser = IncrementalJsonParser()
+        compiled = self._load_stream_contract()
+        early: List[Violation] = []
+        iterator = iter(provider_stream)
+        try:
+            while True:
+                try:
+                    chunk = next(iterator)
+                except StopIteration:
+                    break
+                text = extract_text_delta(chunk)
+                parsed = parser.feed(text)
+                completed, viol = _annotate_fields(compiled, parsed)
+                early.extend(viol)
+                if viol and mode == "abort":
+                    close_provider_stream(iterator)
+                    if iterator is not provider_stream:
+                        close_provider_stream(provider_stream)
+                    result = self._finalize_stream(
+                        parser, early, True, messages, source_text, chunk
+                    )
+                    yield StreamPart(chunk, text, completed, viol, True, True, result)
+                    return
+                yield StreamPart(chunk, text, completed, viol, False, False, None)
+        finally:
+            close_provider_stream(iterator)
+            if iterator is not provider_stream:
+                close_provider_stream(provider_stream)
+        result = self._finalize_stream(parser, early, False, messages, source_text, None)
+        yield StreamPart(None, "", [], [], False, True, result)
+
+    def _finalize_stream(
+        self,
+        parser: IncrementalJsonParser,
+        early: List[Violation],
+        aborted: bool,
+        messages: Optional[List[Dict[str, Any]]],
+        source_text: Optional[str],
+        raw: Any,
+    ) -> LLMGateResult:
+        payload = parser.partial_object()
+        egress = self._egress(payload)
+        result = _result_from_egress(egress, raw_response=raw, attempts=1)
+        if messages is not None or source_text is not None:
+            source = source_text if source_text is not None else source_text_from_messages(messages or [])
+            result = _provenance_on_attempt(self, result, egress, payload, source, raw)
+        result.early_violations = list(early)
+        result.streamed = True
+        result.aborted = aborted
+        return result
 
     def _resolve(self, contract_id: str) -> str:
         if _is_uuid(contract_id):
@@ -675,14 +941,55 @@ class AsyncLLMGate:
     async def __aexit__(self, exc_type, exc, tb) -> None:
         await self.aclose()
 
-    async def completion(
+    def completion(
         self,
         *,
         model: str,
         messages: List[Dict[str, Any]],
         auto_repair: bool = False,
         source_text: Optional[str] = None,
+        stream: bool = False,
+        streaming: Optional[Mapping[str, Any]] = None,
         **provider_kwargs: Any,
+    ) -> Union[Awaitable[LLMGateResult], AsyncIterator[StreamPart]]:
+        """Async OpenAI wrapper. ``await`` the result, or ``async for`` a stream.
+
+        Streaming rules match :meth:`LLMGate.completion`. ``stream=True``
+        without ``streaming`` still raises ``LLMResponseError``.
+        """
+        if streaming is not None and not stream:
+            raise LLMResponseError(
+                "streaming requires stream=True. Pass both, or call "
+                "gate.stream() with a stream you already opened."
+            )
+        if stream and streaming is None:
+            LLMGate._reject_stream_kwarg({"stream": True})
+        if stream:
+            _require_llm(self._llm)
+            _reject_stream_repair(auto_repair)
+            return self._stream_completion(
+                model=model,
+                messages=messages,
+                source_text=source_text,
+                streaming=streaming,
+                provider_kwargs=provider_kwargs,
+            )
+        return self._completion_call(
+            model=model,
+            messages=messages,
+            auto_repair=auto_repair,
+            source_text=source_text,
+            provider_kwargs=provider_kwargs,
+        )
+
+    async def _completion_call(
+        self,
+        *,
+        model: str,
+        messages: List[Dict[str, Any]],
+        auto_repair: bool,
+        source_text: Optional[str],
+        provider_kwargs: Dict[str, Any],
     ) -> LLMGateResult:
         LLMGate._reject_stream_kwarg(provider_kwargs)
         _require_llm(self._llm)
@@ -696,7 +1003,27 @@ class AsyncLLMGate:
             messages, call, auto_repair=auto_repair, source_text=source_text
         )
 
-    async def message(
+    async def _stream_completion(
+        self,
+        *,
+        model: str,
+        messages: List[Dict[str, Any]],
+        source_text: Optional[str],
+        streaming: Optional[Mapping[str, Any]],
+        provider_kwargs: Dict[str, Any],
+    ) -> AsyncIterator[StreamPart]:
+        mode = _stream_mode(streaming)
+        kwargs = dict(provider_kwargs)
+        kwargs["stream"] = True
+        provider_stream = await self._llm.chat.completions.create(
+            model=model, messages=messages, **kwargs
+        )
+        async for part in self._aiter_stream(
+            provider_stream, mode, messages=messages, source_text=source_text
+        ):
+            yield part
+
+    def message(
         self,
         *,
         model: str,
@@ -704,7 +1031,47 @@ class AsyncLLMGate:
         max_tokens: int = 1024,
         auto_repair: bool = False,
         source_text: Optional[str] = None,
+        stream: bool = False,
+        streaming: Optional[Mapping[str, Any]] = None,
         **provider_kwargs: Any,
+    ) -> Union[Awaitable[LLMGateResult], AsyncIterator[StreamPart]]:
+        """Async Anthropic wrapper. Streaming rules match :meth:`completion`."""
+        if streaming is not None and not stream:
+            raise LLMResponseError(
+                "streaming requires stream=True. Pass both, or call "
+                "gate.stream() with a stream you already opened."
+            )
+        if stream and streaming is None:
+            LLMGate._reject_stream_kwarg({"stream": True})
+        if stream:
+            _require_llm(self._llm)
+            _reject_stream_repair(auto_repair)
+            return self._stream_message(
+                model=model,
+                messages=messages,
+                max_tokens=max_tokens,
+                source_text=source_text,
+                streaming=streaming,
+                provider_kwargs=provider_kwargs,
+            )
+        return self._message_call(
+            model=model,
+            messages=messages,
+            max_tokens=max_tokens,
+            auto_repair=auto_repair,
+            source_text=source_text,
+            provider_kwargs=provider_kwargs,
+        )
+
+    async def _message_call(
+        self,
+        *,
+        model: str,
+        messages: List[Dict[str, Any]],
+        max_tokens: int,
+        auto_repair: bool,
+        source_text: Optional[str],
+        provider_kwargs: Dict[str, Any],
     ) -> LLMGateResult:
         LLMGate._reject_stream_kwarg(provider_kwargs)
         _require_llm(self._llm)
@@ -720,6 +1087,120 @@ class AsyncLLMGate:
         return await self._run_loop(
             messages, call, auto_repair=auto_repair, source_text=source_text
         )
+
+    async def _stream_message(
+        self,
+        *,
+        model: str,
+        messages: List[Dict[str, Any]],
+        max_tokens: int,
+        source_text: Optional[str],
+        streaming: Optional[Mapping[str, Any]],
+        provider_kwargs: Dict[str, Any],
+    ) -> AsyncIterator[StreamPart]:
+        mode = _stream_mode(streaming)
+        kwargs = dict(provider_kwargs)
+        kwargs["stream"] = True
+        provider_stream = await self._llm.messages.create(
+            model=model,
+            messages=messages,
+            max_tokens=max_tokens,
+            **kwargs,
+        )
+        async for part in self._aiter_stream(
+            provider_stream, mode, messages=messages, source_text=source_text
+        ):
+            yield part
+
+    def stream(
+        self,
+        provider_stream: Any,
+        streaming: Optional[Mapping[str, Any]] = None,
+    ) -> AsyncIterator[StreamPart]:
+        """Wrap an async iterable the caller already opened. Default policy is flag."""
+        return self._aiter_stream(
+            provider_stream, _stream_mode(streaming), messages=None, source_text=None
+        )
+
+    async def _load_stream_contract(self):
+        if getattr(self, "_stream_ready", False):
+            return self._stream_compiled
+        self._stream_ready = True
+        self._stream_compiled = None
+        try:
+            cid = await self._resolve(self._contract_id)
+            if self._version:
+                ver = await self._client.get_version(cid, self._version)
+            else:
+                ver = await self._client.get_latest_stable(cid)
+            self._stream_compiled = Contract.from_yaml(ver.yaml_content).compile()
+        except Exception:
+            warnings.warn(
+                "Could not load the contract for early stream checks. "
+                "Streaming continues and the final egress call is the verdict.",
+                UserWarning,
+                stacklevel=3,
+            )
+        return self._stream_compiled
+
+    async def _aiter_stream(
+        self,
+        provider_stream: Any,
+        mode: str,
+        *,
+        messages: Optional[List[Dict[str, Any]]],
+        source_text: Optional[str],
+    ) -> AsyncIterator[StreamPart]:
+        parser = IncrementalJsonParser()
+        compiled = await self._load_stream_contract()
+        early: List[Violation] = []
+        iterator = provider_stream.__aiter__()
+        try:
+            while True:
+                try:
+                    chunk = await iterator.__anext__()
+                except StopAsyncIteration:
+                    break
+                text = extract_text_delta(chunk)
+                parsed = parser.feed(text)
+                completed, viol = _annotate_fields(compiled, parsed)
+                early.extend(viol)
+                if viol and mode == "abort":
+                    await aclose_provider_stream(iterator)
+                    if iterator is not provider_stream:
+                        await aclose_provider_stream(provider_stream)
+                    result = await self._afinalize_stream(
+                        parser, early, True, messages, source_text, chunk
+                    )
+                    yield StreamPart(chunk, text, completed, viol, True, True, result)
+                    return
+                yield StreamPart(chunk, text, completed, viol, False, False, None)
+        finally:
+            await aclose_provider_stream(iterator)
+            if iterator is not provider_stream:
+                await aclose_provider_stream(provider_stream)
+        result = await self._afinalize_stream(parser, early, False, messages, source_text, None)
+        yield StreamPart(None, "", [], [], False, True, result)
+
+    async def _afinalize_stream(
+        self,
+        parser: IncrementalJsonParser,
+        early: List[Violation],
+        aborted: bool,
+        messages: Optional[List[Dict[str, Any]]],
+        source_text: Optional[str],
+        raw: Any,
+    ) -> LLMGateResult:
+        payload = parser.partial_object()
+        egress = await self._egress(payload)
+        result = _result_from_egress(egress, raw_response=raw, attempts=1)
+        if messages is not None or source_text is not None:
+            source = source_text if source_text is not None else source_text_from_messages(messages or [])
+            result = await _aprovenance_on_attempt(self, result, egress, payload, source, raw)
+        result.early_violations = list(early)
+        result.streamed = True
+        result.aborted = aborted
+        return result
 
     async def _resolve(self, contract_id: str) -> str:
         if _is_uuid(contract_id):
@@ -837,6 +1318,9 @@ __all__ = [
     "AsyncLLMGate",
     "LLMGateResult",
     "LLMResponseError",
+    "StreamPart",
+    "CompletedField",
+    "StreamingOptions",
     "extract_json",
     "MAX_RETRIES_CAP",
     "ProvenanceCheck",
