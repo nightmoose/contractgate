@@ -1,5 +1,4 @@
 //! DataContractGate — Real-time semantic contract enforcement gateway.
-//! Patent Pending.
 //!
 //! Starts an Axum HTTP server with routes for:
 //!   - Contract identity CRUD (`/contracts`)
