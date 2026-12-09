@@ -106,16 +106,18 @@ pub async fn lookup(
 
 /// Store a completed response in `idempotency_keys`.
 ///
-/// Uses `INSERT … ON CONFLICT (key) DO UPDATE` so a concurrent second request
-/// that raced past the initial `lookup` (Miss) safely overwrites with the
-/// authoritative result rather than failing. The conflict target stays
-/// `(key)` — the primary key — rather than the newer `(org_id, key)` index
-/// (migration 056), because `(key)` is the only constraint guaranteed to
-/// exist on every binary in a mixed deploy; a pre-rollout binary writes rows
-/// with no `org_id` at all, and its `ON CONFLICT (key)` must keep working
-/// against rows this binary wrote too. Dropping the bare `UNIQUE(key)` is a
-/// deliberate follow-up, once every instance writes `org_id` (see migration
-/// 056's header comment) — not done here.
+/// Uses `INSERT ... ON CONFLICT (org_id, key) DO UPDATE` so a concurrent
+/// second request that raced past the initial `lookup` (Miss) safely
+/// overwrites with the authoritative result. The conflict target is the
+/// per-tenant unique index `idempotency_keys_org_key_nn_idx` (migration 058),
+/// which treats `NULL` org_id as equal to `NULL` so the dev no-auth path
+/// still dedupes. Two orgs may store the same key string without sharing a
+/// row.
+///
+/// Migration 058 must be applied only after every running gateway instance
+/// uses this binary. An older binary's `ON CONFLICT (key)` needs the `key`
+/// primary key, and that constraint is what 058 drops. Staging and production
+/// share one database, so a mixed deploy fails the old store path.
 ///
 /// Not called when `dry_run = true`.
 pub async fn store(
@@ -127,29 +129,44 @@ pub async fn store(
     status_code: u16,
     response: &serde_json::Value,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        r#"
+    sqlx::query(STORE_SQL)
+        .bind(key)
+        .bind(contract_id)
+        .bind(org_id)
+        .bind(hash)
+        .bind(status_code as i16)
+        .bind(response)
+        .execute(db)
+        .await?;
+
+    Ok(())
+}
+
+/// Upsert used by [`store`]. Kept as a const so a unit test can assert the
+/// conflict target without a database.
+const STORE_SQL: &str = r#"
         INSERT INTO idempotency_keys
             (key, contract_id, org_id, body_hash, status_code, response, expires_at)
         VALUES
             ($1, $2, $3, $4, $5, $6, now() + INTERVAL '24 hours')
-        ON CONFLICT (key) DO UPDATE
+        ON CONFLICT (org_id, key) DO UPDATE
             SET contract_id = EXCLUDED.contract_id,
                 org_id      = EXCLUDED.org_id,
                 body_hash   = EXCLUDED.body_hash,
                 status_code = EXCLUDED.status_code,
                 response    = EXCLUDED.response,
                 expires_at  = EXCLUDED.expires_at
-        "#,
-    )
-    .bind(key)
-    .bind(contract_id)
-    .bind(org_id)
-    .bind(hash)
-    .bind(status_code as i16)
-    .bind(response)
-    .execute(db)
-    .await?;
+        "#;
 
-    Ok(())
+#[cfg(test)]
+mod tests {
+    use super::STORE_SQL;
+
+    #[test]
+    fn store_sql_conflicts_on_org_and_key() {
+        assert!(
+            STORE_SQL.contains("ON CONFLICT (org_id, key)"),
+            "store() must upsert on the per-tenant unique index"
+        );
+    }
 }

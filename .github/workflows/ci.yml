@@ -450,6 +450,9 @@ jobs:
           fi
           echo "All $applied migrations applied."
 
+      - name: Idempotency per-tenant uniqueness
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/sql/idempotency_per_tenant.sql
+
       - name: Assert migration sentinels (027 schema object + total count)
         run: |
           # Sentinel A — migration 026 (plan_tier): verify the orgs_plan_valid
