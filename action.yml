@@ -1,0 +1,237 @@
+name: "DataContractGate"
+description: "Check data contract YAML and validate data files against a contract in CI. Local, no API key for validate and data."
+author: "DataContractGate"
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  mode:
+    description: "validate (compile contract YAML), data (validate a data file), route-check (AISchemaGate repeat-run route check), or dbt (dbt schema.yml drift check)."
+    required: false
+    default: "validate"
+  path:
+    description: "Directory of contract YAML files for mode validate (recursive **/*.{yaml,yml})."
+    required: false
+    default: "contracts"
+  allow-empty:
+    description: "If true, mode validate succeeds when the path has no YAML files."
+    required: false
+    default: "false"
+  contract:
+    description: "Contract YAML file for mode data and mode dbt."
+    required: false
+    default: ""
+  data:
+    description: "Data file for mode data."
+    required: false
+    default: ""
+  data-format:
+    description: "Data format for mode data: auto, json, ndjson, or csv."
+    required: false
+    default: "auto"
+  case:
+    description: "JSON file holding {case, policy} (and optionally traces). Mode route-check."
+    required: false
+    default: ""
+  traces:
+    description: "JSON file holding a traces array, or {traces: [...]}. Mode route-check. Required unless the case file already carries traces."
+    required: false
+    default: ""
+  api-key:
+    description: "AISchemaGate API key for mode route-check. Pass via a GitHub secret, never inline."
+    required: false
+    default: ""
+  base-url:
+    description: "Gateway URL for mode route-check."
+    required: false
+    default: "https://api.datacontractgate.com"
+  schema:
+    description: "Path to the dbt schema.yml for mode dbt."
+    required: false
+    default: ""
+  model:
+    description: "Model name when schema.yml contains more than one model. Mode dbt."
+    required: false
+    default: ""
+  binary:
+    description: "Path to the contractgate CLI for mode dbt. Must already be installed."
+    required: false
+    default: "contractgate"
+  python-version:
+    description: "Python version for the validator venv."
+    required: false
+    default: "3.12"
+  sdk-source:
+    description: "pypi installs contractgate from PyPI. local installs the SDK from this action checkout (sdks/python)."
+    required: false
+    default: "pypi"
+
+outputs:
+  result:
+    description: "pass or fail."
+    value: ${{ steps.validate.outputs.result || steps.data.outputs.result || steps.route.outputs.result || steps.dbt.outputs.result || steps.unknown.outputs.result }}
+  failed-records:
+    description: "Number of failing records in mode data. Empty in other modes."
+    value: ${{ steps.data.outputs.failed-records }}
+  records-checked:
+    description: "Number of records checked in mode data. Empty in other modes."
+    value: ${{ steps.data.outputs.records-checked }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      if: inputs.mode == 'validate' || inputs.mode == 'data' || inputs.mode == 'route-check'
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install SDK
+      if: inputs.mode == 'validate' || inputs.mode == 'data' || inputs.mode == 'route-check'
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        SDK_SOURCE: ${{ inputs.sdk-source }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        if [ "$MODE" = "route-check" ]; then
+          python -m pip install --quiet "$ACTION_PATH/sdks/aischemagate/python"
+        elif [ "$SDK_SOURCE" = "local" ]; then
+          python -m pip install --quiet "$ACTION_PATH/sdks/python"
+        else
+          python -m pip install --quiet "contractgate>=0.1.0"
+        fi
+
+    - name: Validate contracts
+      id: validate
+      if: inputs.mode == 'validate'
+      shell: bash
+      env:
+        ALLOW_EMPTY: ${{ inputs.allow-empty }}
+        CONTRACT_PATH: ${{ inputs.path }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        extra=()
+        if [ "$ALLOW_EMPTY" = "true" ]; then
+          extra+=(--allow-empty)
+        fi
+        set +e
+        python "$ACTION_PATH/contractgate_hooks/validate.py" \
+          --dir "$CONTRACT_PATH" \
+          "${extra[@]}"
+        code=$?
+        set -e
+        if [ "$code" -eq 0 ]; then
+          echo "result=pass" >> "$GITHUB_OUTPUT"
+        else
+          echo "result=fail" >> "$GITHUB_OUTPUT"
+        fi
+        exit "$code"
+
+    - name: Validate data file
+      id: data
+      if: inputs.mode == 'data'
+      shell: bash
+      env:
+        CONTRACT_FILE: ${{ inputs.contract }}
+        DATA_FILE: ${{ inputs.data }}
+        DATA_FORMAT: ${{ inputs.data-format }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        set +e
+        output=$(python "$ACTION_PATH/contractgate_hooks/check_data.py" \
+          --contract "$CONTRACT_FILE" \
+          --data "$DATA_FILE" \
+          --format "$DATA_FORMAT")
+        code=$?
+        set -e
+        printf '%s\n' "$output"
+        summary=$(printf '%s\n' "$output" | tail -n 1)
+        checked=""
+        failed=""
+        if [[ "$summary" =~ ^([0-9]+)/([0-9]+)\ records\ passed$ ]]; then
+          passed="${BASH_REMATCH[1]}"
+          checked="${BASH_REMATCH[2]}"
+          failed=$((checked - passed))
+        fi
+        if [ "$code" -eq 0 ]; then
+          echo "result=pass" >> "$GITHUB_OUTPUT"
+        else
+          echo "result=fail" >> "$GITHUB_OUTPUT"
+        fi
+        echo "failed-records=${failed}" >> "$GITHUB_OUTPUT"
+        echo "records-checked=${checked}" >> "$GITHUB_OUTPUT"
+        exit "$code"
+
+    - name: Route check
+      id: route
+      if: inputs.mode == 'route-check'
+      shell: bash
+      env:
+        CONTRACTGATE_API_KEY: ${{ inputs.api-key }}
+        CONTRACTGATE_BASE_URL: ${{ inputs.base-url }}
+        CASE_FILE: ${{ inputs.case }}
+        TRACES_FILE: ${{ inputs.traces }}
+      run: |
+        set -euo pipefail
+        args=(--case "$CASE_FILE")
+        if [ -n "$TRACES_FILE" ]; then
+          args+=(--traces "$TRACES_FILE")
+        fi
+        set +e
+        python -m aischemagate.route_check "${args[@]}"
+        code=$?
+        set -e
+        if [ "$code" -eq 0 ]; then
+          echo "result=pass" >> "$GITHUB_OUTPUT"
+        else
+          echo "result=fail" >> "$GITHUB_OUTPUT"
+        fi
+        exit "$code"
+
+    - name: dbt contract check
+      id: dbt
+      if: inputs.mode == 'dbt'
+      shell: bash
+      env:
+        CG_BIN: ${{ inputs.binary }}
+        CG_CONTRACT: ${{ inputs.contract }}
+        CG_SCHEMA: ${{ inputs.schema }}
+        CG_MODEL: ${{ inputs.model }}
+      run: |
+        set -euo pipefail
+        if ! command -v "$CG_BIN" >/dev/null 2>&1 && [ ! -x "$CG_BIN" ]; then
+          echo "error: contractgate CLI not found at '$CG_BIN'."
+          echo "Install or build it first, then pass binary: /path/to/contractgate."
+          echo "result=fail" >> "$GITHUB_OUTPUT"
+          exit 2
+        fi
+        extra=()
+        if [ -n "$CG_MODEL" ]; then
+          extra+=(--model "$CG_MODEL")
+        fi
+        set +e
+        "$CG_BIN" import dbt "$CG_SCHEMA" --check-against "$CG_CONTRACT" "${extra[@]}"
+        code=$?
+        set -e
+        if [ "$code" -eq 0 ]; then
+          echo "result=pass" >> "$GITHUB_OUTPUT"
+        else
+          echo "result=fail" >> "$GITHUB_OUTPUT"
+        fi
+        exit "$code"
+
+    - name: Unknown mode
+      id: unknown
+      if: inputs.mode != 'validate' && inputs.mode != 'data' && inputs.mode != 'route-check' && inputs.mode != 'dbt'
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+      run: |
+        echo "error: unknown mode '$MODE' (expected validate, data, route-check, or dbt)" >&2
+        echo "result=fail" >> "$GITHUB_OUTPUT"
+        exit 2

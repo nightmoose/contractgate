@@ -253,6 +253,8 @@ contractgate synth datacontract.yaml --rows 100 --seed 1 --synth-config synth.ya
     path: contracts
 ```
 
+The root action (`validate`, `data`, `route-check`, and `dbt` modes) is documented in [ACTION.md](ACTION.md).
+
 **pre-commit** (same compile, no network):
 
 ```yaml
