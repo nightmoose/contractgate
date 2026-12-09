@@ -1,6 +1,6 @@
 # Authentication Reference
 
-**Last updated:** 2026-11-11 (logged-out header with Sign up and Sign in)
+**Last updated:** 2026-12-08 (sign-up and sign-in activity alerts)
 
 DataContractGate's Rust backend supports two authentication mechanisms for the
 management API: a Supabase Bearer JWT and a DB-backed API key.  The validation
@@ -314,6 +314,22 @@ catalog (`/catalog` and `/catalog/{slug}`) stays server-rendered with no
 AuthGate. The home page and the other AuthGate previews label their
 illustrations as a demo sample, and their own Sign up link carries the same
 `next`.
+
+## Sign-up and sign-in activity
+
+Database triggers on `auth.users` append a row to `public.auth_activity` (migration 058). An insert records `signup`. An update that changes `last_sign_in_at` to a non-null value records `signin`. The provider is `raw_app_meta_data->>'provider'`, or `email` when that key is absent. The trigger functions swallow errors so a logging failure cannot block authentication. Rows keep `user_id` only: no email, token, password, or IP, and no foreign key, so deleting the auth user leaves the history in place.
+
+To see recent activity, including the email while the auth user still exists:
+
+```sql
+select * from public.auth_activity_recent;
+```
+
+The view is the latest 200 rows, newest first, and is granted to `service_role` only. `public.auth_activity` has row level security enabled and no policies. The same role can claim a batch with `claim_auth_activity_batch(50)`, which sets `alerted_at` on up to 50 unalerted rows and returns them.
+
+On hosted Supabase, where `pg_net` and `pg_cron` are available, `pg_cron` runs `select public.notify_auth_activity()` every minute. That function returns immediately when no row has `alerted_at` null. Otherwise it POSTs an empty JSON body to `https://app.datacontractgate.com/api/internal/auth-activity`. The dashboard route claims up to 50 pending rows and sends one plain email through Resend. The only recipient is `AUTH_ALERT_TO`. `AUTH_ALERT_FROM` overrides the sender (default `DataContractGate Alerts <alerts@nightmoose.com>`). `RESEND_API_KEY` authenticates the Resend call. If `AUTH_ALERT_TO` or `RESEND_API_KEY` is unset, or Resend returns an error, the route clears `alerted_at` on the claimed rows and does not treat them as delivered. Plain Postgres (CI, self-host) skips the extensions and the schedule; the table, triggers, and view still apply.
+
+`auth.flow_state` is not a failed-login counter. Rows left there mean a visitor started at `/authorize` and never finished at GitHub. Successful GitHub logins no longer leave `auth_code_issued_at` on those rows, so do not count them as failures. Use `auth.users.last_sign_in_at` or `public.auth_activity` instead.
 
 ## Summary: resolution order
 

@@ -105,6 +105,9 @@ Preview if you want the form live there):
 | `AWS_SECRET_ACCESS_KEY` | `…` | Server secret: never expose client-side. |
 | `AWS_SESSION_TOKEN` | `…` | Optional: only when using temporary STS credentials; signed as `X-Amz-Security-Token`. |
 | `EARLY_ACCESS_NOTIFY_TO` | `early-access@datacontractgate.com` | Internal inbox that receives requests. If unset, the route returns a 500 and logs; it never crashes. |
+| `AUTH_ALERT_TO` | owner address | Only recipient of sign-up and sign-in alerts. If unset, `POST /api/internal/auth-activity` returns 503. |
+| `AUTH_ALERT_FROM` | `DataContractGate Alerts <alerts@nightmoose.com>` | Optional sender for those alerts. |
+| `RESEND_API_KEY` | `re_…` | Resend API key for the auth activity alert. Server secret. If unset, the route returns 503. |
 
 The route calls the SES v2 `SendEmail` HTTP API directly, signing each request
 with AWS Signature Version 4 (a small `node:crypto` signer in
