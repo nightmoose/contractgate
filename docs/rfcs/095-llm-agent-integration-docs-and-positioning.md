@@ -235,7 +235,9 @@ written), **modified** (ships with the change here), or **forbidden**
 | Brief copy | Verdict | Authorized text |
 |---|---|---|
 | "Stop LLMs & AI Agents from Outputting Bad JSON." | authorized | same |
-| "Patent-Pending, Sub-15ms Semantic Enforcement Engine for AI Outputs. Enforce strict JSON schemas, eliminate hallucinated values, and sanitize PII before bad data hits your application logic or database." | modified | "Patent-Pending Sub-15ms Semantic Enforcement Engine for AI Outputs. Enforce strict JSON schemas, catch out-of-range and off-enum values the contract declares, and sanitize PII before bad data hits your application logic or database." (Replaces "eliminate hallucinated values" with the narrower, truthful claim; see RFC-093 §Non-goals and RFC-094 §Non-goals.) |
+| "Sub-15ms Semantic Enforcement Engine for AI Outputs. Enforce strict JSON schemas, eliminate hallucinated values, and sanitize PII before bad data hits your application logic or database." | modified | "Sub-15ms Semantic Enforcement Engine for AI Outputs. Enforce strict JSON schemas, catch out-of-range and off-enum values the contract declares, and sanitize PII before bad data hits your application logic or database." (Replaces "eliminate hallucinated values" with the narrower, truthful claim; see RFC-093 §Non-goals and RFC-094 §Non-goals.) |
+
+Status as of 10 Dec 2026: the provisionals lapsed and were not converted; do not use Patent Pending in new copy.
 
 #### Feature grid
 

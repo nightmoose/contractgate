@@ -51,9 +51,6 @@ function HeroBanner() {
       <div className="flex items-start justify-between gap-4">
         <div className="flex-1">
           <div className="flex items-center gap-2 mb-2">
-            <span className="text-xs bg-green-900/50 text-green-400 border border-green-700/50 px-2 py-0.5 rounded-full font-medium">
-              Patent Pending
-            </span>
             <span className="text-xs text-slate-600">{brandLabel}</span>
           </div>
           <p className="text-slate-200 font-semibold text-base leading-snug">

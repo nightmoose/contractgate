@@ -56,6 +56,7 @@ are stale:
    (given "Patent Pending" framing) marketing-accuracy risk.
    The figure the README cites is the recorded run in
    [`ops/bench/README.md`](../../ops/bench/README.md), not this old headline.
+   Status as of 10 Dec 2026: the provisionals lapsed and were not converted; do not use Patent Pending in new copy.
 
 ---
 

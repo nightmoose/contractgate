@@ -11,25 +11,6 @@ sublicense, and/or sell copies of the software for any purpose, including
 commercial use.
 
 ------------------------------------------------------------------------------
-Patent Notice
-------------------------------------------------------------------------------
-
-The semantic contract enforcement methodology implemented in this software —
-specifically the technique of enforcing ontology-scoped, glossary-annotated,
-metric-bearing data contracts at ingestion time with real-time violation
-routing — is the subject of a pending United States patent application filed
-by Alex Suarez / nightmoose.
-
-WHAT THIS MEANS FOR YOU
-  • The MIT License governs this code. Your rights to use, copy, modify,
-    and redistribute it, including commercially, are unaffected by the
-    patent filing.
-  • The patent application covers the enforcement method as an invention.
-    It does not limit anyone's right to use this code under the MIT License.
-
-If you have questions about patent scope, reach out at hello@datacontractgate.com.
-
-------------------------------------------------------------------------------
 Third-Party Components
 ------------------------------------------------------------------------------
 

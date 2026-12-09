@@ -135,3 +135,4 @@ enterprise — SSO, RBAC, self-hostable, with a published performance number.
 4. Operator vs Terraform — do enterprise pilots want both, and in which order?
 5. Does the patent-pending status constrain how the engine benchmark is
    published?
+   Status as of 10 Dec 2026: the provisionals lapsed and were not converted; do not use Patent Pending in new copy.
