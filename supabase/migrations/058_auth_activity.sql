@@ -6,10 +6,24 @@
 -- the history away.
 --
 -- Local/CI auth.users (migration 006) lacks raw_app_meta_data. Hosted
--- Supabase already has the column, so the alter is a no-op there.
+-- Supabase already has the column. The migration role does not own
+-- auth.users, and ADD COLUMN still requires ownership even when the
+-- column exists, so alter only when information_schema shows it missing.
 
-alter table auth.users
-    add column if not exists raw_app_meta_data jsonb;
+do $$
+begin
+    if not exists (
+        select 1
+        from information_schema.columns
+        where table_schema = 'auth'
+          and table_name = 'users'
+          and column_name = 'raw_app_meta_data'
+    ) then
+        alter table auth.users
+            add column raw_app_meta_data jsonb;
+    end if;
+end
+$$;
 
 create table if not exists public.auth_activity (
     id          bigint generated always as identity primary key,
