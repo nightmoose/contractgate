@@ -49,6 +49,8 @@ if (result.ok) forwardDownstream(result.payload);  // egress-sanitized
 For Anthropic, call `gate.message({ model: 'claude-sonnet-4-5', ... })`.
 For vLLM / Ollama OpenAI-compat, call `gate.completion(...)` unchanged.
 
+Streaming checks (`stream: true` with `streaming`, and `gate.stream(...)`) arrive through the `LLMGate` re-export once the `@nightmoose/contractgate-sdk` release that contains them is published. Import `StreamPart`, `CompletedField`, and `StreamingOptions` from `@nightmoose/contractgate-sdk/llm`. See `docs/llm-sdk-reference.md`. The Vercel guardrail below still implements `wrapGenerate` only.
+
 ## Vercel AI SDK guardrail
 
 `aischemagateGuardrail` is a `LanguageModelV4Middleware`. It does not depend on the `ai` package. `wrapGenerate` reads the JSON object from text content (or a tool-call `input`) and posts it to `POST /egress/{id}`. On success the model text is replaced with the egress payload. Set `autoRepair: true` to re-prompt, up to `maxRetries` extra calls (hard cap 5), when `min`, `max`, `pattern`, `enum`, or `compliance_mode` fails. The repair loop uses that in-memory output, so it works on every plan. Replay of a stored output is included with Pro.

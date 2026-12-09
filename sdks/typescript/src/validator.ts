@@ -59,6 +59,37 @@ export function validate(compiled: CompiledContract, event: unknown): Validation
   return { passed: violations.length === 0, violations, validation_us: elapsed_us };
 }
 
+/**
+ * Check one finished top-level field. Same kinds and messages as `validate`.
+ *
+ * Streaming partial mode uses this. It does not emit `missing_required_field`
+ * for fields that have not arrived, and it does not run metrics, quality
+ * rules, cross-field rules, or provenance. Nested fields inside `value` use
+ * the full field walker.
+ */
+export function validateCompletedField(
+  compiled: CompiledContract,
+  key: string,
+  value: unknown,
+): Violation[] {
+  const violations: Violation[] = [];
+  const fieldDef = compiled.contract.entities.find((f) => f.name === key);
+  if (fieldDef === undefined) {
+    if (compiled.contract.complianceMode) {
+      violations.push({
+        field: key,
+        message:
+          `Field '${key}' is not declared in the contract ontology. ` +
+          'Compliance mode rejects undeclared fields.',
+        kind: 'undeclared_field',
+      });
+    }
+    return violations;
+  }
+  validateValue(fieldDef, value, key, compiled.patterns, violations);
+  return violations;
+}
+
 // ---------------------------------------------------------------------------
 // Field walker
 // ---------------------------------------------------------------------------

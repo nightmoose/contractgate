@@ -401,10 +401,13 @@ If both assertions hold, the gate is wired. Ship.
 
 ### `LLMResponseError: streaming responses are not supported in v1`
 
-v1 of the SDK does not validate streamed tokens. Buffer the stream
-yourself and pass the final string, or set `stream=False` on the
-provider call. See [RFC-094](rfcs/094-sdk-llm-output-guard.md) §Non-goals
-for the rationale. Follow-up RFC pending user demand.
+`stream=True` / `stream: true` without a `streaming` argument still raises.
+Pass `streaming={"on_violation": "flag"}` (Python) or
+`streaming: { onViolation: 'flag' }` (TypeScript), or wrap an open stream
+with `gate.stream`. See [Streaming](llm-sdk-reference.md#streaming) and
+[RFC-123](rfcs/123-aisg-streaming-validation.md). `extract_json` still
+rejects a raw iterator. LangChain, LlamaIndex, Instructor, and the Vercel
+AI SDK guardrail still do not stream.
 
 ### `LLMResponseError: unrecognized response shape (type=...)`
 

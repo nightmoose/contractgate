@@ -150,6 +150,42 @@ def _validate_fields(
         _validate_value(f, data[f.name], path, patterns, violations, null_as_absent)
 
 
+def validate_completed_field(
+    compiled: CompiledContract, key: str, value: Any
+) -> List[Violation]:
+    """Check one finished top-level field. Same kinds and messages as ``validate``.
+
+    Used by streaming partial mode. Does not emit ``missing_required_field``
+    for fields that have not arrived, and does not run metrics, quality
+    rules, cross-field rules, or provenance. Nested fields inside ``value``
+    use the full field walker, so a completed object can still report a
+    missing nested required field.
+    """
+    violations: List[Violation] = []
+    field_def = next((f for f in compiled.contract.entities if f.name == key), None)
+    if field_def is None:
+        if compiled.contract.compliance_mode:
+            violations.append(
+                Violation(
+                    field=key,
+                    message=(
+                        f"Field '{key}' is not declared in the contract "
+                        "ontology. Compliance mode rejects undeclared fields."
+                    ),
+                    kind=ViolationKind.UNDECLARED_FIELD,
+                )
+            )
+        return violations
+    # RFC-087: a present null is absence. Skip the type check and do not
+    # emit missing_required_field early (the field may be optional).
+    if compiled.contract.null_as_absent and value is None:
+        return violations
+    _validate_value(
+        field_def, value, key, compiled.patterns, violations, compiled.contract.null_as_absent
+    )
+    return violations
+
+
 def _validate_value(
     f: FieldDefinition,
     value: Any,
