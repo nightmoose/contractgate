@@ -1,0 +1,31 @@
+[
+  {
+    "patient_id": "PT-85779",
+    "payer": "PAYER C CARE",
+    "authorization_number": "AU621208720",
+    "service_code": "H2019",
+    "units": 54,
+    "start_date": "2024-09-12",
+    "end_date": "2026-09-30",
+    "status": "APPROVED"
+  },
+  {
+    "patient_id": "PT-14139",
+    "payer": "PAYER B MUTUAL",
+    "auth_number": "AU796871796",
+    "service_code": "97153",
+    "units": "twelve",
+    "start_date": "2022-07-06",
+    "end_date": "2022-07-18",
+    "status": "APPROVED"
+  },
+  {
+    "patient_id": "PT-35060",
+    "payer": "PAYER B MUTUAL",
+    "auth_number": "AU436403128",
+    "service_code": "97153",
+    "units": 46,
+    "start_date": "2021-04-19",
+    "end_date": "2022-05-20"
+  }
+]
