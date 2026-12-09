@@ -181,6 +181,12 @@ async function route(request: NextRequest): Promise<NextResponse> {
     return NextResponse.next({ request });
   }
 
+  // pg_cron posts here with an empty body and no session. The handler emails
+  // only the owner address from AUTH_ALERT_TO. It must skip the session gate.
+  if (request.nextUrl.pathname === "/api/internal/auth-activity") {
+    return NextResponse.next({ request });
+  }
+
   // Slack Events API and announce endpoint are unauthenticated server-to-server
   // POSTs. The events route verifies Slack's HMAC signature; the announce route
   // uses a shared secret. Both must bypass the Supabase session gate.

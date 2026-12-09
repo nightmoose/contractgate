@@ -755,6 +755,42 @@ jobs:
           fi
           echo "Sentinel A12 OK: contract families and the Stripe chain (migration 050)."
 
+          # Sentinel A13 — migration 058: auth_activity is locked down, both
+          # activity triggers exist, and an insert records a signup row.
+          AUTH_RLS=$(psql "$DATABASE_URL" -Atc \
+            "SELECT COUNT(*) FROM pg_class c
+             JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public' AND c.relname = 'auth_activity'
+               AND c.relrowsecurity")
+          if [[ "$AUTH_RLS" != "1" ]]; then
+            echo "::error::Migration 058 sentinel failed: auth_activity missing or RLS not enabled."
+            exit 1
+          fi
+          AUTH_TRIGGERS=$(psql "$DATABASE_URL" -Atc \
+            "SELECT COUNT(*) FROM pg_trigger
+             WHERE tgname IN ('on_auth_user_activity_signup', 'on_auth_user_activity_signin')
+               AND NOT tgisinternal")
+          if [[ "$AUTH_TRIGGERS" != "2" ]]; then
+            echo "::error::Migration 058 sentinel failed: expected 2 auth activity triggers, found $AUTH_TRIGGERS."
+            exit 1
+          fi
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          INSERT INTO auth.users (id, email)
+          VALUES ('00000000-0000-0000-0000-000000000058', 'auth-activity-sentinel@example.com');
+          DO $$
+          BEGIN
+            IF (SELECT count(*) FROM public.auth_activity
+                WHERE user_id = '00000000-0000-0000-0000-000000000058'
+                  AND event = 'signup') <> 1 THEN
+              RAISE EXCEPTION 'signup row missing';
+            END IF;
+          END
+          $$;
+          ROLLBACK;
+          SQL
+          echo "Sentinel A13 OK: auth_activity, triggers, and signup row (migration 058)."
+
           # Sentinel B (file count) was removed 2026-08-07. It required a manual
           # bump per migration and asserted nothing about the database — a file
           # could be present, counted, and still unapplied in prod. Coverage now:
