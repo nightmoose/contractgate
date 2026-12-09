@@ -4,7 +4,7 @@ All notable changes to the `aischemagate` Python package.
 
 ## Unreleased
 
-- Re-exports `StreamPart`, `CompletedField`, and `StreamingOptions` from `contractgate.llm` for AISchemaGate streaming checks (RFC-123).
+- Streaming checks arrive through the `LLMGate` re-export once the `contractgate` release that contains them is published. Import `StreamPart`, `CompletedField`, and `StreamingOptions` from `contractgate.llm` when that release is installed. An older `contractgate` still imports.
 
 - Re-exports `contractgate` search helpers (`search_related`, `search_duplicates`, `search_suggest`, `search_reindex`) added in RFC-122.
 

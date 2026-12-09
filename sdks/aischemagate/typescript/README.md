@@ -49,10 +49,7 @@ if (result.ok) forwardDownstream(result.payload);  // egress-sanitized
 For Anthropic, call `gate.message({ model: 'claude-sonnet-4-5', ... })`.
 For vLLM / Ollama OpenAI-compat, call `gate.completion(...)` unchanged.
 
-`completion` and `message` reject `stream: true` unless `streaming` is set
-(`{ onViolation: 'flag' }` or `'abort'`). `gate.stream(...)` wraps a stream
-you already opened. See `docs/llm-sdk-reference.md`. The Vercel guardrail
-below still implements `wrapGenerate` only.
+Streaming checks (`stream: true` with `streaming`, and `gate.stream(...)`) arrive through the `LLMGate` re-export once the `@nightmoose/contractgate-sdk` release that contains them is published. Import `StreamPart`, `CompletedField`, and `StreamingOptions` from `@nightmoose/contractgate-sdk/llm`. See `docs/llm-sdk-reference.md`. The Vercel guardrail below still implements `wrapGenerate` only.
 
 ## Vercel AI SDK guardrail
 
