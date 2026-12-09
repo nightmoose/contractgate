@@ -122,6 +122,7 @@ them by name only.
 | 120 | [dbt YAML import and export](rfcs/120-dbt-yaml-converter.md) | Accepted |
 | 121 | [AISchemaGate MCP proxy demo](rfcs/121-aisg-mcp-proxy-demo.md) | Shipped (example) |
 | 122 | [Semantic contract search (prototype)](rfcs/122-semantic-contract-search.md) | Enabled on staging and prod (paid plans) |
+| 123 | [AISchemaGate streaming validation](rfcs/123-aisg-streaming-validation.md) | Accepted |
 
 ---
 

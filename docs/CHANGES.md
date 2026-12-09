@@ -1,0 +1,5 @@
+# Changes
+
+## Dec 9, 2026
+
+- Contract packs under `examples/packs/` (six packs) and `tests/contract_packs.rs` were written with the Cursor agent CLI (fallback while the primary coding assistant is at its usage limit); Cursor-written, pending review by the primary coding assistant. The contract and sample JSON files are data copied from `catalog/seeds` or generated with `contractgate synth`.

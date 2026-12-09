@@ -38,6 +38,20 @@ def test_llmgate_symbols_available():
     assert callable(extract_json)
 
 
+def test_streaming_exports_follow_installed_contractgate():
+    """New stream types are re-exported only when contractgate provides them."""
+    import aischemagate
+    import contractgate.llm
+
+    names = ("StreamPart", "CompletedField", "StreamingOptions")
+    for name in names:
+        if hasattr(contractgate.llm, name):
+            assert name in aischemagate.__all__
+            assert getattr(aischemagate, name) is getattr(contractgate.llm, name)
+        else:
+            assert name not in aischemagate.__all__
+
+
 def test_llmgate_is_identical_to_contractgate_llmgate():
     """Alias re-exports MUST be the same object, not a copy."""
     import aischemagate

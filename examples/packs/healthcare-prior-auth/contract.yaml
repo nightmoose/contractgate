@@ -1,0 +1,42 @@
+version: "1.0"
+name: "healthcare-prior-auth"
+compliance_mode: true
+
+ontology:
+  entities:
+    - name: patient_id
+      type: string
+      required: true
+      pattern: "^PT-[0-9]{5}$"
+    - name: payer
+      type: string
+      required: true
+      enum: ["PAYER A HEALTH PLAN", "PAYER B MUTUAL", "PAYER C CARE"]
+    - name: auth_number
+      type: string
+      required: true
+      pattern: "^AU[0-9]{9}$"
+    - name: service_code
+      type: string
+      required: true
+      enum: ["97153", "90837", "99213", "H2019", "97110"]
+    - name: units
+      type: integer
+      required: true
+      min: 1
+      max: 60
+    - name: start_date
+      type: date
+      required: true
+    - name: end_date
+      type: date
+      required: true
+    - name: status
+      type: string
+      required: true
+      enum: ["APPROVED", "PARTIALLY APPROVED", "DENIED"]
+
+cross_field:
+  - field: end_date
+    op: gte
+    other: start_date
