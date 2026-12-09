@@ -4,6 +4,8 @@ All notable changes to `@nightmoose/aischemagate`.
 
 ## Unreleased
 
+- Re-exports `StreamPart`, `CompletedField`, and `StreamingOptions` for AISchemaGate streaming checks (RFC-123).
+
 - Re-exports `@nightmoose/contractgate-sdk` search helpers (`searchRelated`, `searchDuplicates`, `searchSuggest`, `searchReindex`) from RFC-122.
 
 - `routeCheck()`, `RouteRecorder`, and `runRouteCheck()`: repeat-run route

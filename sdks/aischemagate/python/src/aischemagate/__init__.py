@@ -50,9 +50,12 @@ from contractgate import (
 from contractgate.llm import (
     MAX_RETRIES_CAP,
     AsyncLLMGate,
+    CompletedField,
     LLMGate,
     LLMGateResult,
     LLMResponseError,
+    StreamPart,
+    StreamingOptions,
     extract_json,
 )
 
@@ -112,6 +115,9 @@ __all__ = [
     "AsyncLLMGate",
     "LLMGateResult",
     "LLMResponseError",
+    "StreamPart",
+    "CompletedField",
+    "StreamingOptions",
     "extract_json",
     "MAX_RETRIES_CAP",
     # Repeat-run route check

@@ -20,6 +20,9 @@ export type {
   LLMGateOptions,
   CompletionOptions,
   MessageOptions,
+  StreamPart,
+  CompletedField,
+  StreamingOptions,
 } from '@nightmoose/contractgate-sdk/llm';
 
 export {

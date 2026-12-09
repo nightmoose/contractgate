@@ -277,10 +277,105 @@ or ``` ```\n...\n``` ``` are unwrapped before parsing.
 
 **Unknown shape** → `LLMResponseError` with the detected top-level type.
 
-**Streaming responses** (iterators with no `.choices` / `.content`) →
-`LLMResponseError`. Streaming is not supported in v1 (RFC-094 §Non-goals).
-Use a non-streaming call, or buffer the stream yourself and pass the
-accumulated text to `validate_only`.
+**Streaming iterators passed to `extract_json` / `extractJson`** still raise
+`LLMResponseError`. Use `completion` / `message` with `streaming` set, or
+`gate.stream`, described below. `stream=True` / `stream: true` without
+`streaming` still raises, so existing callers keep the old behavior.
+
+## Streaming
+
+AISchemaGate can check a structured JSON reply while the provider is still
+writing it. The SDK fetches the contract once per gate (the pinned version,
+or the latest stable version), compiles it locally, and checks each
+top-level field when its value closes. Chunks are yielded as they arrive.
+Exactly one `POST /egress/{contract_id}` runs when the stream ends. That
+call is the verdict and writes the audit or quarantine row, the same as a
+non-streaming check. Early results are advisory.
+
+`on_violation` / `onViolation` is `flag` (default) or `abort`. `flag` records
+the early violation and keeps streaming. `abort` stops reading the provider
+stream and closes it. Text already yielded cannot be taken back.
+
+If the text is not a complete JSON object (abort in the middle of a value,
+or a cut-off stream), the egress call sends the object built from the
+top-level fields that did finish. That object may be `{}`. The gateway
+records the failure. `result.ok` is false when that check fails.
+
+Over 1 MB of accumulated text, early parsing stops. The final egress call
+still runs on whatever completed under the cap.
+
+`auto_repair` / `autoRepair` with a stream raises `LLMResponseError`. Repair
+is a second non-streamed response, and it is not spliced into the first
+stream. Run the stream without repair, then decide what to show from
+`result`.
+
+Provenance, when enabled for the first attempt (`scope: all`), runs on the
+final payload the same way a non-streaming call does. `gate.stream` has no
+prompt, so it does not run that step. `completion` and `message` do, because
+they have the messages.
+
+### What is checked early
+
+| Check | Early, per completed field | Only at the final egress call |
+|---|---|---|
+| type, pattern, format, enum, range, length | yes | yes, on the whole object |
+| nested fields inside that value | yes | yes |
+| `undeclared_field` when `compliance_mode` is on | yes, for that key | yes |
+| `missing_required_field` | no | yes |
+| cross-field rules | no | yes |
+| completeness, freshness, uniqueness, metrics over the whole object | no | yes |
+| provenance | no | yes, in the SDK, on the final payload |
+| transforms and egress leakage | no | yes, on the gateway |
+
+### Python
+
+```python
+for part in gate.completion(
+    model="gpt-4o-mini",
+    messages=[{"role": "user", "content": "Extract the invoice as JSON"}],
+    stream=True,
+    streaming={"on_violation": "flag"},  # or "abort"
+):
+    render(part.chunk)
+    for v in part.violations:
+        show_warning(v.field, v.message)
+
+final = part.result
+if final.ok:
+    use(final.payload)
+```
+
+`AsyncLLMGate` returns an async iterator from `completion`, `message`, and
+`stream`. `streaming` without `stream=True` raises `LLMResponseError`.
+
+```python
+for part in gate.stream(client.chat.completions.create(..., stream=True)):
+    render(part.chunk)
+```
+
+### TypeScript
+
+```ts
+for await (const part of gate.completion({
+  model: 'gpt-4o-mini',
+  messages: [{ role: 'user', content: 'Extract the invoice as JSON' }],
+  stream: true,
+  streaming: { onViolation: 'flag' },
+})) {
+  render(part.chunk);
+  for (const v of part.violations) showWarning(v.field, v.message);
+}
+const final = part.result;
+```
+
+`gate.stream(providerStream, { onViolation: 'abort' })` wraps a stream the
+caller already opened. Provider chunks understood today: OpenAI chat
+`delta.content`, OpenAI tool-call `function.arguments`, Anthropic
+`content_block_delta` (`text_delta` and `input_json_delta`), and plain
+strings. Other chunk shapes pass through with empty text.
+
+Framework adapters (LangChain, LlamaIndex, Instructor, and the Vercel AI SDK
+guardrail) still validate a finished response only.
 
 ## Error handling
 
@@ -288,7 +383,10 @@ accumulated text to `validate_only`.
 
 Subclass of `ContractGateError`. Raised when:
 
-- The response is a streaming iterator (not supported in v1).
+- `extract_json` / `extractJson` received a streaming iterator.
+- `stream=True` / `stream: true` was passed without `streaming`.
+- `streaming` was passed without `stream`.
+- `auto_repair` / `autoRepair` was set on a streaming call (not supported yet).
 - The response shape is unrecognized.
 - The response string is not valid JSON.
 - The response JSON is not an object (array, number, string).

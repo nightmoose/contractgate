@@ -4,6 +4,8 @@ All notable changes to the `aischemagate` Python package.
 
 ## Unreleased
 
+- Re-exports `StreamPart`, `CompletedField`, and `StreamingOptions` from `contractgate.llm` for AISchemaGate streaming checks (RFC-123).
+
 - Re-exports `contractgate` search helpers (`search_related`, `search_duplicates`, `search_suggest`, `search_reindex`) added in RFC-122.
 
 - `aischemagate.route_check`: repeat-run route check. `route_check()` posts a

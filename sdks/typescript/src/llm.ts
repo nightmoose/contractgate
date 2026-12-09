@@ -13,8 +13,17 @@
  */
 
 import { Client, type ClientOptions } from './client.js';
+import { Contract } from './contract.js';
 import { ContractGateError, ValidationFailedError } from './errors.js';
+import {
+  IncrementalJsonParser,
+  closeProviderStream,
+  extractTextDelta,
+  type ParsedField,
+} from './stream.js';
 import { egressResponseFromJson, type ContractResponse, type EgressResponse, type Violation } from './types.js';
+import { validateCompletedField } from './validator.js';
+import type { CompiledContract } from './contract.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -68,6 +77,39 @@ export interface LLMGateResult {
   attempts: number;
   rawResponse: unknown;
   repairHints: string[];
+  /** Early local violations from a stream. Empty on the non-streaming path. */
+  earlyViolations?: Violation[];
+  /** True when this result came from a streaming call. */
+  streamed?: boolean;
+  /** True when the stream stopped on the abort policy. */
+  aborted?: boolean;
+}
+
+/** Mid-stream policy. `flag` keeps reading. `abort` closes the provider stream. */
+export interface StreamingOptions {
+  onViolation?: 'flag' | 'abort';
+}
+
+/** A top-level field that closed in this chunk, with the early local check. */
+export interface CompletedField {
+  path: string;
+  value: unknown;
+  ok: boolean;
+  violations: Violation[];
+}
+
+/**
+ * One provider chunk, plus any fields that closed inside it.
+ * `result` is set only on the last part. That part is the verdict.
+ */
+export interface StreamPart {
+  chunk: unknown;
+  text: string;
+  completedFields: CompletedField[];
+  violations: Violation[];
+  aborted: boolean;
+  done: boolean;
+  result: LLMGateResult | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -271,6 +313,9 @@ function resultFromEgress(
     attempts,
     rawResponse,
     repairHints: [...hints],
+    earlyViolations: [],
+    streamed: false,
+    aborted: false,
   };
 }
 
@@ -307,6 +352,8 @@ export interface CompletionOptions {
   model: string;
   messages: unknown[];
   autoRepair?: boolean;
+  stream?: boolean;
+  streaming?: StreamingOptions;
   /** OpenAI chat params forwarded unchanged (temperature, response_format, tools, ...). */
   [key: string]: unknown;
 }
@@ -316,6 +363,8 @@ export interface MessageOptions {
   messages: unknown[];
   maxTokens?: number;
   autoRepair?: boolean;
+  stream?: boolean;
+  streaming?: StreamingOptions;
   /** Anthropic params forwarded unchanged (system, temperature, tools, tool_choice, ...). */
   [key: string]: unknown;
 }
@@ -343,6 +392,8 @@ export class LLMGate {
   readonly #repairPrompt: (violations: Violation[]) => string;
   readonly #client: Client;
   readonly #resolved = new Map<string, string>();
+  #streamReady = false;
+  #streamCompiled: CompiledContract | null = null;
 
   constructor(opts: LLMGateOptions) {
     this.#llm = opts.llm ?? null;
@@ -363,14 +414,53 @@ export class LLMGate {
   /**
    * OpenAI-protocol wrapper. Calls `llm.chat.completions.create(...)`.
    * Works unchanged for vLLM and OpenAI-compatible Ollama endpoints.
+   *
+   * `stream: true` without `streaming` throws `LLMResponseError`, the same
+   * as before. Pass `streaming: { onViolation: 'flag' | 'abort' }` to stream.
+   * `streaming` without `stream: true` also throws. `autoRepair` is not
+   * supported on a stream.
    */
-  async completion(opts: CompletionOptions): Promise<LLMGateResult> {
-    const { model, messages, autoRepair = false, stream, ...rest } = opts;
-    if (stream === true) {
+  completion(opts: CompletionOptions & { stream: true; streaming: StreamingOptions }): AsyncIterable<StreamPart>;
+  completion(opts: CompletionOptions): Promise<LLMGateResult>;
+  completion(opts: CompletionOptions): Promise<LLMGateResult> | AsyncIterable<StreamPart> {
+    const { model, messages, autoRepair = false, stream, streaming, ...rest } = opts;
+    if (streaming !== undefined && stream !== true) {
       throw new LLMResponseError(
-        'streaming responses are not supported in v1 — pass stream=false',
+        'streaming requires stream: true. Pass both, or call gate.stream() with a stream you already opened.',
       );
     }
+    if (stream === true && streaming === undefined) {
+      return Promise.reject(
+        new LLMResponseError('streaming responses are not supported in v1 — pass stream=false'),
+      );
+    }
+    if (stream === true) {
+      if (autoRepair) rejectStreamRepair();
+      const llm = requireLlm(this.#llm);
+      const createFn = llm.chat?.completions?.create;
+      if (typeof createFn !== 'function') {
+        throw new TypeError(
+          'bound `llm` client is missing chat.completions.create — expected an ' +
+            'OpenAI-protocol client. For Anthropic, call `.message()` instead.',
+        );
+      }
+      const chatCompletions = llm.chat!.completions!;
+      const mode = streamMode(streaming);
+      return this.#openAndStream(
+        () => createFn.call(chatCompletions, { model, messages, stream: true, ...rest }),
+        mode,
+      );
+    }
+    return this.#completionPromise({ model, messages, autoRepair, rest });
+  }
+
+  async #completionPromise(args: {
+    model: string;
+    messages: unknown[];
+    autoRepair: boolean;
+    rest: Record<string, unknown>;
+  }): Promise<LLMGateResult> {
+    const { model, messages, autoRepair, rest } = args;
     const llm = requireLlm(this.#llm);
     const createFn = llm.chat?.completions?.create;
     if (typeof createFn !== 'function') {
@@ -387,14 +477,57 @@ export class LLMGate {
 
   /**
    * Anthropic-protocol wrapper. Calls `llm.messages.create(...)`.
+   * Streaming rules match `completion`.
    */
-  async message(opts: MessageOptions): Promise<LLMGateResult> {
-    const { model, messages, maxTokens = 1024, autoRepair = false, stream, ...rest } = opts;
-    if (stream === true) {
+  message(opts: MessageOptions & { stream: true; streaming: StreamingOptions }): AsyncIterable<StreamPart>;
+  message(opts: MessageOptions): Promise<LLMGateResult>;
+  message(opts: MessageOptions): Promise<LLMGateResult> | AsyncIterable<StreamPart> {
+    const { model, messages, maxTokens = 1024, autoRepair = false, stream, streaming, ...rest } = opts;
+    if (streaming !== undefined && stream !== true) {
       throw new LLMResponseError(
-        'streaming responses are not supported in v1 — pass stream=false',
+        'streaming requires stream: true. Pass both, or call gate.stream() with a stream you already opened.',
       );
     }
+    if (stream === true && streaming === undefined) {
+      return Promise.reject(
+        new LLMResponseError('streaming responses are not supported in v1 — pass stream=false'),
+      );
+    }
+    if (stream === true) {
+      if (autoRepair) rejectStreamRepair();
+      const llm = requireLlm(this.#llm);
+      const createFn = llm.messages?.create;
+      if (typeof createFn !== 'function') {
+        throw new TypeError(
+          'bound `llm` client is missing messages.create — expected an ' +
+            'Anthropic-protocol client. For OpenAI, call `.completion()` instead.',
+        );
+      }
+      const anthropicMessages = llm.messages!;
+      const mode = streamMode(streaming);
+      return this.#openAndStream(
+        () =>
+          createFn.call(anthropicMessages, {
+            model,
+            messages,
+            max_tokens: maxTokens,
+            stream: true,
+            ...rest,
+          }),
+        mode,
+      );
+    }
+    return this.#messagePromise({ model, messages, maxTokens, autoRepair, rest });
+  }
+
+  async #messagePromise(args: {
+    model: string;
+    messages: unknown[];
+    maxTokens: number;
+    autoRepair: boolean;
+    rest: Record<string, unknown>;
+  }): Promise<LLMGateResult> {
+    const { model, messages, maxTokens, autoRepair, rest } = args;
     const llm = requireLlm(this.#llm);
     const createFn = llm.messages?.create;
     if (typeof createFn !== 'function') {
@@ -412,6 +545,108 @@ export class LLMGate {
         ...rest,
       });
     return this.#runLoop(messages, call, autoRepair);
+  }
+
+  /**
+   * Wrap a provider stream the caller already opened.
+   * `onViolation` defaults to `flag`.
+   */
+  stream(providerStream: AsyncIterable<unknown>, options?: StreamingOptions): AsyncIterable<StreamPart> {
+    return this.#iterate(providerStream, streamMode(options));
+  }
+
+  async *#openAndStream(open: () => Promise<unknown>, mode: 'flag' | 'abort'): AsyncIterable<StreamPart> {
+    const providerStream = await open();
+    yield* this.#iterate(asAsyncIterable(providerStream), mode);
+  }
+
+  async #loadStreamContract(): Promise<CompiledContract | null> {
+    if (this.#streamReady) return this.#streamCompiled;
+    this.#streamReady = true;
+    this.#streamCompiled = null;
+    try {
+      const cid = await this.#resolve(this.#contractId);
+      const ver = this.#version
+        ? await this.#client.getVersion(cid, this.#version)
+        : await this.#client.getLatestStable(cid);
+      this.#streamCompiled = Contract.fromYaml(ver.yaml_content).compile();
+    } catch {
+      console.warn(
+        'Could not load the contract for early stream checks. ' +
+          'Streaming continues and the final egress call is the verdict.',
+      );
+    }
+    return this.#streamCompiled;
+  }
+
+  async *#iterate(providerStream: AsyncIterable<unknown>, mode: 'flag' | 'abort'): AsyncIterable<StreamPart> {
+    const parser = new IncrementalJsonParser();
+    const compiled = await this.#loadStreamContract();
+    const early: Violation[] = [];
+    const iterator = providerStream[Symbol.asyncIterator]();
+    try {
+      while (true) {
+        const next = await iterator.next();
+        if (next.done) break;
+        const chunk = next.value;
+        const text = extractTextDelta(chunk);
+        const parsed = parser.feed(text);
+        const { completed, violations } = annotateFields(compiled, parsed);
+        early.push(...violations);
+        if (violations.length > 0 && mode === 'abort') {
+          await closeProviderStream(iterator);
+          await closeProviderStream(providerStream);
+          const result = await this.#finalize(parser, early, true, chunk);
+          yield {
+            chunk,
+            text,
+            completedFields: completed,
+            violations,
+            aborted: true,
+            done: true,
+            result,
+          };
+          return;
+        }
+        yield {
+          chunk,
+          text,
+          completedFields: completed,
+          violations,
+          aborted: false,
+          done: false,
+          result: null,
+        };
+      }
+    } finally {
+      await closeProviderStream(iterator);
+      await closeProviderStream(providerStream);
+    }
+    const result = await this.#finalize(parser, early, false, null);
+    yield {
+      chunk: null,
+      text: '',
+      completedFields: [],
+      violations: [],
+      aborted: false,
+      done: true,
+      result,
+    };
+  }
+
+  async #finalize(
+    parser: IncrementalJsonParser,
+    early: Violation[],
+    aborted: boolean,
+    raw: unknown,
+  ): Promise<LLMGateResult> {
+    const payload = parser.partialObject();
+    const egress = await this.#egress(payload);
+    const result = resultFromEgress(egress, raw, 1, []);
+    result.earlyViolations = [...early];
+    result.streamed = true;
+    result.aborted = aborted;
+    return result;
   }
 
   async #resolve(contractId: string): Promise<string> {
@@ -523,4 +758,52 @@ export class LLMGate {
     }
     return last;
   }
+}
+
+function streamMode(streaming: StreamingOptions | undefined): 'flag' | 'abort' {
+  const mode = streaming?.onViolation ?? 'flag';
+  if (mode !== 'flag' && mode !== 'abort') {
+    throw new LLMResponseError("streaming onViolation must be 'flag' or 'abort'");
+  }
+  return mode;
+}
+
+function rejectStreamRepair(): never {
+  throw new LLMResponseError(
+    'auto_repair is not supported with streaming yet. ' +
+      'Run the stream without autoRepair. The final egress result is the verdict.',
+  );
+}
+
+function annotateFields(
+  compiled: CompiledContract | null,
+  parsed: ParsedField[],
+): { completed: CompletedField[]; violations: Violation[] } {
+  const completed: CompletedField[] = [];
+  const violations: Violation[] = [];
+  for (const field of parsed) {
+    if (compiled === null) {
+      completed.push({ path: field.key, value: field.value, ok: true, violations: [] });
+      continue;
+    }
+    const found = validateCompletedField(compiled, field.key, field.value);
+    completed.push({ path: field.key, value: field.value, ok: found.length === 0, violations: found });
+    violations.push(...found);
+  }
+  return { completed, violations };
+}
+
+function asAsyncIterable(value: unknown): AsyncIterable<unknown> {
+  if (value !== null && typeof value === 'object' && Symbol.asyncIterator in value) {
+    return value as AsyncIterable<unknown>;
+  }
+  if (value !== null && typeof value === 'object' && Symbol.iterator in value) {
+    const sync = value as Iterable<unknown>;
+    return {
+      async *[Symbol.asyncIterator]() {
+        yield* sync;
+      },
+    };
+  }
+  throw new LLMResponseError('provider stream is not iterable');
 }

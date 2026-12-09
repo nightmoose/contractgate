@@ -49,6 +49,10 @@ if result.ok:
 For Anthropic, call `gate.message(model="claude-sonnet-4-5", messages=[...])`.
 For vLLM / Ollama OpenAI-compat, call `gate.completion(...)` unchanged.
 
+`completion` and `message` reject `stream=True` unless `streaming` is set
+(`{"on_violation": "flag"}` or `"abort"`). `gate.stream(...)` wraps a stream
+you already opened. See `docs/llm-sdk-reference.md`.
+
 ## Framework adapters
 
 Each adapter is an optional extra. `import aischemagate` does not import
