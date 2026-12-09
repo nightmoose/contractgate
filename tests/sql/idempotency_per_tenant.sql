@@ -126,7 +126,7 @@ declare
     n int;
     resp jsonb;
 begin
-    select count(*), max(response) into n, resp
+    select count(*), max(response::text)::jsonb into n, resp
     from idempotency_keys
     where key = 'shared-key'
       and contract_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -187,7 +187,7 @@ declare
     n int;
     resp jsonb;
 begin
-    select count(*), max(response) into n, resp
+    select count(*), max(response::text)::jsonb into n, resp
     from idempotency_keys
     where key = 'null-org-key'
       and org_id is null;
