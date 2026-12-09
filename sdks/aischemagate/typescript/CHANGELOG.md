@@ -4,6 +4,8 @@ All notable changes to `@nightmoose/aischemagate`.
 
 ## Unreleased
 
+- Streaming checks arrive through the `LLMGate` re-export once the `@nightmoose/contractgate-sdk` release that contains them is published. Import `StreamPart`, `CompletedField`, and `StreamingOptions` from `@nightmoose/contractgate-sdk/llm`.
+
 - Re-exports `@nightmoose/contractgate-sdk` search helpers (`searchRelated`, `searchDuplicates`, `searchSuggest`, `searchReindex`) from RFC-122.
 
 - `routeCheck()`, `RouteRecorder`, and `runRouteCheck()`: repeat-run route

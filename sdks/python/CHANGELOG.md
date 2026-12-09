@@ -2,6 +2,10 @@
 
 All notable changes to the `contractgate` Python SDK.
 
+## Unreleased
+
+- `LLMGate` and `AsyncLLMGate` can check a structured JSON stream field by field. Pass `stream=True` with `streaming={"on_violation": "flag"}` (default policy) or `"abort"`, or wrap an open stream with `gate.stream`. `stream=True` without `streaming` still raises. One egress call runs at the end. `auto_repair` is not supported on a stream yet.
+
 ## 0.4.3
 
 - `Client.search_related`, `search_duplicates`, `search_suggest`, and `search_reindex` (RFC-122 semantic contract search), plus the same on `AsyncClient`.
