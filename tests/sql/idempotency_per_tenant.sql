@@ -1,4 +1,4 @@
--- Per-tenant idempotency uniqueness (migration 058).
+-- Per-tenant idempotency uniqueness (migration 059).
 -- Run against a database with every migration applied:
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/sql/idempotency_per_tenant.sql
 -- The script rolls back, so it leaves no rows behind.
@@ -8,8 +8,8 @@ begin;
 
 insert into public.orgs (id, name, slug, plan)
 values
-    ('11111111-1111-4111-8111-111111111111', 'idempotency tenant a', 'idem-tenant-a-058', 'free'),
-    ('22222222-2222-4222-8222-222222222222', 'idempotency tenant b', 'idem-tenant-b-058', 'free');
+    ('11111111-1111-4111-8111-111111111111', 'idempotency tenant a', 'idem-tenant-a-059', 'free'),
+    ('22222222-2222-4222-8222-222222222222', 'idempotency tenant b', 'idem-tenant-b-059', 'free');
 
 -- (i) two orgs, same key: both inserts succeed, two rows, own body_hash and response.
 insert into idempotency_keys

@@ -109,14 +109,14 @@ pub async fn lookup(
 /// Uses `INSERT ... ON CONFLICT (org_id, key) DO UPDATE` so a concurrent
 /// second request that raced past the initial `lookup` (Miss) safely
 /// overwrites with the authoritative result. The conflict target is the
-/// per-tenant unique index `idempotency_keys_org_key_nn_idx` (migration 058),
+/// per-tenant unique index `idempotency_keys_org_key_nn_idx` (migration 059),
 /// which treats `NULL` org_id as equal to `NULL` so the dev no-auth path
 /// still dedupes. Two orgs may store the same key string without sharing a
 /// row.
 ///
-/// Migration 058 must be applied only after every running gateway instance
+/// Migration 059 must be applied only after every running gateway instance
 /// uses this binary. An older binary's `ON CONFLICT (key)` needs the `key`
-/// primary key, and that constraint is what 058 drops. Staging and production
+/// primary key, and that constraint is what 059 drops. Staging and production
 /// share one database, so a mixed deploy fails the old store path.
 ///
 /// Not called when `dry_run = true`.

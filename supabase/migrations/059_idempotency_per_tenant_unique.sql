@@ -1,4 +1,4 @@
--- Migration 058: idempotency uniqueness is per tenant (follow-up to 056).
+-- Migration 059: idempotency uniqueness is per tenant (follow-up to 056).
 --
 -- Migration 056 added org_id and a UNIQUE index idempotency_keys_org_key_idx
 -- on (org_id, key), but left PRIMARY KEY (key) / idempotency_keys_pkey in
