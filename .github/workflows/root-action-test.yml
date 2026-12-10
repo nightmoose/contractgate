@@ -1,0 +1,100 @@
+name: Root action
+
+on:
+  pull_request:
+    branches: [staging, main]
+  push:
+    branches: [staging]
+
+permissions:
+  contents: read
+
+jobs:
+  root-action:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Stage invalid contract
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bad-contracts"
+          cp tests/fixtures/cli/invalid_bad_yaml.yaml "$RUNNER_TEMP/bad-contracts/invalid_bad_yaml.yaml"
+
+      - name: Passing contract and data
+        id: pass
+        uses: ./
+        with:
+          mode: data
+          sdk-source: local
+          contract: examples/contracts/api/user_events.yaml
+          data: examples/contracts/api/pass.json
+
+      - name: Assert passing data
+        env:
+          RESULT: ${{ steps.pass.outputs.result }}
+        run: |
+          set -euo pipefail
+          if [ "$RESULT" != "pass" ]; then
+            echo "expected result=pass, got '$RESULT'" >&2
+            exit 1
+          fi
+
+      - name: Failing data (expected to fail)
+        id: fail
+        continue-on-error: true
+        uses: ./
+        with:
+          mode: data
+          sdk-source: local
+          contract: examples/contracts/api/user_events.yaml
+          data: examples/contracts/api/fail.json
+
+      - name: Assert the failing sample failed
+        env:
+          OUTCOME: ${{ steps.fail.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "expected the failing data sample to fail the action (outcome=$OUTCOME)" >&2
+            exit 1
+          fi
+          echo "expected failure observed"
+
+      - name: Passing validate
+        id: validate_pass
+        uses: ./
+        with:
+          mode: validate
+          sdk-source: local
+          path: contracts
+
+      - name: Assert passing validate
+        env:
+          RESULT: ${{ steps.validate_pass.outputs.result }}
+        run: |
+          set -euo pipefail
+          if [ "$RESULT" != "pass" ]; then
+            echo "expected result=pass, got '$RESULT'" >&2
+            exit 1
+          fi
+
+      - name: Invalid contract YAML (expected to fail)
+        id: validate_fail
+        continue-on-error: true
+        uses: ./
+        with:
+          mode: validate
+          sdk-source: local
+          path: ${{ runner.temp }}/bad-contracts
+
+      - name: Assert the invalid contract failed
+        env:
+          OUTCOME: ${{ steps.validate_fail.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "expected invalid contract YAML to fail the action (outcome=$OUTCOME)" >&2
+            exit 1
+          fi
+          echo "expected failure observed"
