@@ -1,7 +1,7 @@
 # Contributing to DataContractGate
 
 Thanks for your interest in DataContractGate. This guide covers how we plan, build,
-and ship changes. The project is licensed MIT with a patent NOTICE — see
+and ship changes. The project is licensed MIT. See
 [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) before contributing.
 
 ## Ground rules

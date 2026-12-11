@@ -2,6 +2,10 @@
 
 All notable changes to `@nightmoose/contractgate-sdk`.
 
+## Unreleased
+
+- `LLMGate` can check a structured JSON stream field by field. Pass `stream: true` with `streaming: { onViolation: 'flag' }` (default policy) or `'abort'`, or wrap an open stream with `gate.stream`. `stream: true` without `streaming` still throws. One egress call runs at the end. `autoRepair` is not supported on a stream yet.
+
 ## 0.4.3
 
 - `Client.searchRelated`, `searchDuplicates`, `searchSuggest`, and `searchReindex` (RFC-122 semantic contract search).

@@ -1,0 +1,41 @@
+version: "1.0"
+name: "appraisal-review-events"
+null_as_absent: true
+compliance_mode: true
+
+ontology:
+  entities:
+    - name: order_id
+      type: string
+      required: true
+      pattern: "^ORD-[0-9]{5}$"
+    - name: customer
+      type: string
+      required: true
+      min_length: 1
+    - name: state
+      type: string
+      required: true
+      enum: ["CA", "TX", "FL", "WA", "NY"]
+    - name: loan_type
+      type: string
+      required: true
+      enum: ["purchase", "refinance"]
+    - name: event_type
+      type: string
+      required: true
+      enum: ["order_received", "review_started", "review_completed", "delivered", "revision_requested"]
+    - name: ts
+      type: timestamp
+      required: true
+    - name: minutes
+      type: integer
+      required: false
+      min: 0
+      max: 240
+
+cross_field:
+  - field: minutes
+    required_if:
+      field: event_type
+      equals: review_completed

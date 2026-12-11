@@ -10,7 +10,7 @@ Status legend: ✅ done · ⬜ open · ❔ confirm
 ## Chain of title
 
 - ⬜ **Founder IP assignment**: a signed agreement assigning all DataContractGate IP
-  (code, designs, docs, the patent application) from the founder personally to
+  (code, designs, docs) from the founder personally to
   the owning entity (nightmoose / the legal entity being sold). Attach.
 - ⬜ **Contractor / contributor assignments**: for anyone (paid or unpaid) who
   contributed code, designs, or content: a signed IP-assignment or work-for-hire.
@@ -22,11 +22,7 @@ Status legend: ✅ done · ⬜ open · ❔ confirm
 
 ## Patent
 
-- ⬜ **Docket details**: the repo asserts "Patent Pending." Record:
-  application/serial number, filing date, jurisdiction(s), status, and counsel of
-  record. Attach the filing receipt.
-- ❔ **Assignment recorded**: confirm the application is assigned to the entity
-  (not the individual) and recorded with the patent office.
+- ✅ **Closed**: provisionals 63/933,703, 63/934,508, and 63/934,749 lapsed 9 Dec 2026 and were not converted; no non-provisional was filed. Do not assert Patent Pending.
 
 ## Trademarks & brand
 

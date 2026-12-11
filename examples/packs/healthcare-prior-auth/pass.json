@@ -1,0 +1,102 @@
+[
+  {
+    "patient_id": "PT-85779",
+    "payer": "PAYER C CARE",
+    "auth_number": "AU621208720",
+    "service_code": "H2019",
+    "units": 54,
+    "start_date": "2024-09-12",
+    "end_date": "2026-09-30",
+    "status": "APPROVED"
+  },
+  {
+    "patient_id": "PT-14139",
+    "payer": "PAYER B MUTUAL",
+    "auth_number": "AU796871796",
+    "service_code": "97153",
+    "units": 23,
+    "start_date": "2022-07-06",
+    "end_date": "2022-07-18",
+    "status": "APPROVED"
+  },
+  {
+    "patient_id": "PT-35060",
+    "payer": "PAYER B MUTUAL",
+    "auth_number": "AU436403128",
+    "service_code": "97153",
+    "units": 46,
+    "start_date": "2021-04-19",
+    "end_date": "2022-05-20",
+    "status": "APPROVED"
+  },
+  {
+    "patient_id": "PT-86024",
+    "payer": "PAYER B MUTUAL",
+    "auth_number": "AU277118468",
+    "service_code": "H2019",
+    "units": 58,
+    "start_date": "2021-10-11",
+    "end_date": "2025-04-08",
+    "status": "PARTIALLY APPROVED"
+  },
+  {
+    "patient_id": "PT-77406",
+    "payer": "PAYER C CARE",
+    "auth_number": "AU590191582",
+    "service_code": "90837",
+    "units": 51,
+    "start_date": "2022-01-06",
+    "end_date": "2024-04-10",
+    "status": "DENIED"
+  },
+  {
+    "patient_id": "PT-52681",
+    "payer": "PAYER C CARE",
+    "auth_number": "AU409555733",
+    "service_code": "97110",
+    "units": 11,
+    "start_date": "2023-03-24",
+    "end_date": "2026-03-30",
+    "status": "APPROVED"
+  },
+  {
+    "patient_id": "PT-73983",
+    "payer": "PAYER C CARE",
+    "auth_number": "AU545522516",
+    "service_code": "99213",
+    "units": 19,
+    "start_date": "2022-01-06",
+    "end_date": "2022-04-03",
+    "status": "PARTIALLY APPROVED"
+  },
+  {
+    "patient_id": "PT-47310",
+    "payer": "PAYER C CARE",
+    "auth_number": "AU163978878",
+    "service_code": "97153",
+    "units": 32,
+    "start_date": "2026-01-14",
+    "end_date": "2026-10-29",
+    "status": "PARTIALLY APPROVED"
+  },
+  {
+    "patient_id": "PT-10938",
+    "payer": "PAYER A HEALTH PLAN",
+    "auth_number": "AU720701206",
+    "service_code": "99213",
+    "units": 25,
+    "start_date": "2025-07-15",
+    "end_date": "2026-08-24",
+    "status": "DENIED"
+  },
+  {
+    "patient_id": "PT-66444",
+    "payer": "PAYER A HEALTH PLAN",
+    "auth_number": "AU354683050",
+    "service_code": "99213",
+    "units": 23,
+    "start_date": "2021-05-17",
+    "end_date": "2023-07-04",
+    "status": "DENIED"
+  }
+]

@@ -265,6 +265,7 @@ Only whole-batch rejects (422) raise.
   intent. Patent-pending status is independent of the SDK's source
   license. Revisit if legal flags an Apache-2.0 patent-grant
   preference.
+  Status as of 10 Dec 2026: the provisionals lapsed and were not converted; do not use Patent Pending in new copy.
 - **Q6 → No transforms in local validator.** Read-only validator. The
   per-contract `pii_salt` is never exposed to clients (RFC-004
   invariant); the gateway is the single source of truth for the
@@ -297,6 +298,7 @@ Only whole-batch rejects (422) raise.
 - **Q5: License.** MIT (matches the root `LICENSE`)? Or
   Apache-2.0 to give users a patent grant given the patent-pending
   status of the gateway?
+  Status as of 10 Dec 2026: the provisionals lapsed and were not converted; do not use Patent Pending in new copy.
 - **Q6: Should the local validator run RFC-004 transforms?** I'm
   recommending NO under non-goals (read-only validator, no salt
   visibility). Confirm — this is the most consequential design call

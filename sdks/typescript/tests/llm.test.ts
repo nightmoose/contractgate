@@ -8,6 +8,7 @@ import {
   MAX_RETRIES_CAP,
   extractJson,
   type LLMGateResult,
+  type StreamPart,
 } from '../src/llm.js';
 import type { Violation } from '../src/types.js';
 
@@ -710,5 +711,199 @@ describe('fence stripping', () => {
     const start = performance.now();
     assert.throws(() => extractJson(raw(hostile)), LLMResponseError);
     assert.ok(performance.now() - start < 500);
+  });
+});
+
+const STREAM_CID = '11111111-1111-4111-8111-111111111111';
+const STREAM_YAML = `
+version: "1.0"
+name: invoice_output
+ontology:
+  entities:
+    - name: invoice_id
+      type: string
+      pattern: "^INV-"
+    - name: total
+      type: float
+      min: 0
+    - name: currency
+      type: string
+      enum: [USD, EUR]
+`;
+
+function versionBody(): Record<string, unknown> {
+  return {
+    id: 'ver',
+    contract_id: STREAM_CID,
+    version: '1.0',
+    state: 'stable',
+    yaml_content: STREAM_YAML,
+    created_at: '2026-01-01T00:00:00Z',
+    promoted_at: '2026-01-01T00:00:00Z',
+    deprecated_at: null,
+    compliance_mode: false,
+  };
+}
+
+function streamClient(opts: { failContract?: boolean; paths?: string[] } = {}): { client: Client; egress: unknown[] } {
+  const egress: unknown[] = [];
+  const fetchFn: typeof globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    opts.paths?.push(path);
+    if (path.includes('/versions/')) {
+      if (opts.failContract) return new Response('nope', { status: 500 });
+      return new Response(JSON.stringify(versionBody()), { status: 200 });
+    }
+    const body = JSON.parse(String(init?.body ?? 'null'));
+    egress.push(body);
+    const payload = Array.isArray(body) ? body[0] : {};
+    return new Response(JSON.stringify(okEgressBody(payload)), { status: 200 });
+  };
+  return {
+    client: new Client({ baseUrl: 'https://gw', apiKey: 'k', fetch: fetchFn }),
+    egress,
+  };
+}
+
+const GOOD = ['{"invoice_id":"INV-1",', '"total":4,', '"currency":"USD"}'];
+const BAD = ['{"invoice_id":"INV-1",', '"total":-4,', '"currency":"USD"}'];
+
+function openaiDelta(text: string): unknown {
+  return { choices: [{ delta: { content: text } }] };
+}
+function openaiTool(text: string): unknown {
+  return { choices: [{ delta: { tool_calls: [{ function: { arguments: text } }] } }] };
+}
+function anthropicDelta(text: string): unknown {
+  return { type: 'content_block_delta', delta: { type: 'text_delta', text } };
+}
+function anthropicJson(text: string): unknown {
+  return { type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: text } };
+}
+
+async function* chunks(items: unknown[], state?: { pulled: number; closed: boolean }) {
+  for (const item of items) {
+    if (state?.closed) return;
+    if (state) state.pulled += 1;
+    yield item;
+  }
+}
+
+describe('LLMGate streaming', () => {
+  it('passes chunks through and makes one egress call', async () => {
+    const { client, egress } = streamClient();
+    const gate = new LLMGate({ apiKey: 'k', contractId: STREAM_CID, llm: {}, client });
+    const parts: StreamPart[] = [];
+    for await (const part of gate.stream(chunks(GOOD.map(openaiDelta)))) parts.push(part);
+    assert.deepEqual(parts.filter((p) => p.chunk !== null).map((p) => p.text), GOOD);
+    assert.equal(parts.at(-1)?.done, true);
+    assert.equal(parts.at(-1)?.result?.ok, true);
+    assert.equal(parts.at(-1)?.result?.streamed, true);
+    assert.equal(parts.at(-1)?.result?.aborted, false);
+    assert.deepEqual(parts.at(-1)?.result?.earlyViolations, []);
+    assert.equal(egress.length, 1);
+    assert.deepEqual(egress[0], [{ invoice_id: 'INV-1', total: 4, currency: 'USD' }]);
+  });
+
+  it('flags a bad field and keeps streaming', async () => {
+    const { client, egress } = streamClient();
+    const gate = new LLMGate({ apiKey: 'k', contractId: STREAM_CID, llm: {}, client });
+    const parts: StreamPart[] = [];
+    for await (const part of gate.stream(chunks(BAD.map(openaiDelta)), { onViolation: 'flag' })) parts.push(part);
+    assert.deepEqual(parts.filter((p) => !p.done).map((p) => p.text), BAD);
+    const early = parts.flatMap((p) => p.violations);
+    assert.equal(early[0]?.kind, 'range_violation');
+    assert.ok((parts.at(-1)?.result?.earlyViolations ?? []).length > 0);
+    assert.equal(egress.length, 1);
+  });
+
+  it('abort stops pulling and closes', async () => {
+    const { client, egress } = streamClient();
+    const gate = new LLMGate({ apiKey: 'k', contractId: STREAM_CID, llm: {}, client });
+    const state = { pulled: 0, closed: false };
+    const stream = chunks(BAD.map(anthropicDelta), state);
+    const original = stream.return.bind(stream);
+    stream.return = (value) => {
+      state.closed = true;
+      return original(value);
+    };
+    const parts: StreamPart[] = [];
+    for await (const part of gate.stream(stream, { onViolation: 'abort' })) parts.push(part);
+    assert.equal(state.pulled, 2);
+    assert.equal(state.closed, true);
+    assert.equal(parts.at(-1)?.aborted, true);
+    assert.equal(egress.length, 1);
+    assert.deepEqual(egress[0], [{ invoice_id: 'INV-1', total: -4 }]);
+  });
+
+  it('stream true without streaming still throws', async () => {
+    const { client } = streamClient();
+    const gate = new LLMGate({ apiKey: 'k', contractId: STREAM_CID, llm: {}, client });
+    await assert.rejects(
+      gate.completion({ model: 'm', messages: [], stream: true }),
+      (err: Error) => err instanceof LLMResponseError && /streaming responses are not supported/.test(err.message),
+    );
+  });
+
+  it('reads Anthropic and OpenAI tool deltas', async () => {
+    const { client, egress } = streamClient();
+    const gate = new LLMGate({ apiKey: 'k', contractId: STREAM_CID, llm: {}, client });
+    const parts: StreamPart[] = [];
+    const input = [
+      { type: 'message_start' },
+      ...GOOD.map(anthropicJson),
+    ];
+    for await (const part of gate.stream(chunks(input))) parts.push(part);
+    assert.equal(parts.at(-1)?.result?.ok, true);
+    const tool: StreamPart[] = [];
+    for await (const part of gate.stream(chunks(GOOD.map(openaiTool)))) tool.push(part);
+    assert.equal((tool.at(-1)?.result?.payload as { currency: string }).currency, 'USD');
+    assert.equal(egress.length, 2);
+  });
+
+  it('continues with no early checks when the contract fetch fails', async () => {
+    const { client, egress } = streamClient({ failContract: true });
+    const gate = new LLMGate({ apiKey: 'k', contractId: STREAM_CID, llm: {}, client });
+    const warnings: string[] = [];
+    const original = console.warn;
+    console.warn = (msg: unknown) => warnings.push(String(msg));
+    try {
+      const parts: StreamPart[] = [];
+      for await (const part of gate.stream(chunks(BAD.map(openaiDelta)))) parts.push(part);
+      assert.deepEqual(parts.flatMap((p) => p.violations), []);
+      assert.equal(egress.length, 1);
+      assert.equal(parts.at(-1)?.result?.streamed, true);
+    } finally {
+      console.warn = original;
+    }
+    assert.ok(warnings.some((w) => /early stream checks/.test(w)));
+  });
+
+  it('completion opens the provider stream', async () => {
+    const { client, egress } = streamClient();
+    const seen: Record<string, unknown>[] = [];
+    const llm = {
+      chat: {
+        completions: {
+          create: async (args: Record<string, unknown>) => {
+            seen.push(args);
+            return chunks(GOOD.map(openaiDelta));
+          },
+        },
+      },
+    };
+    const gate = new LLMGate({ apiKey: 'k', contractId: STREAM_CID, llm, client });
+    const parts: StreamPart[] = [];
+    for await (const part of gate.completion({
+      model: 'gpt-4o-mini',
+      messages: [{ role: 'user', content: 'json' }],
+      stream: true,
+      streaming: { onViolation: 'flag' },
+    })) {
+      parts.push(part);
+    }
+    assert.equal(seen[0]?.stream, true);
+    assert.equal(parts.at(-1)?.result?.ok, true);
+    assert.equal(egress.length, 1);
   });
 });

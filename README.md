@@ -1,6 +1,6 @@
 # DataContractGate
 
-**Semantic contracts at every pipeline boundary** (*Patent Pending*)
+**Semantic contracts at every pipeline boundary**
 
 Trust but verify at ingest, between stages, and on egress: before your warehouse, reverse ETL, partners, or AI agents.
 
@@ -253,6 +253,8 @@ contractgate synth datacontract.yaml --rows 100 --seed 1 --synth-config synth.ya
     path: contracts
 ```
 
+The root action (`validate`, `data`, `route-check`, and `dbt` modes) is documented in [ACTION.md](ACTION.md).
+
 **pre-commit** (same compile, no network):
 
 ```yaml
@@ -312,10 +314,6 @@ Active RFCs: [`docs/rfcs/`](docs/rfcs/) · RFC status index: [`docs/STATUS.md`](
 
 MIT. See [`LICENSE`](LICENSE). Free to use, fork, and build on top (commercial use welcome).
 
-The semantic contract enforcement algorithm is the subject of a pending patent.
-The MIT License governs this code. The patent application covers the enforcement
-method as an invention and does not limit anyone's right to use this code under
-the MIT License. Questions about patent scope: hello@datacontractgate.com.
 See [`NOTICE`](NOTICE).
 
 ---
