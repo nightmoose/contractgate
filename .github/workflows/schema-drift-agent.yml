@@ -43,13 +43,15 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      # Match the main CI install. `rust-toolchain.toml` then selects 1.98.0.
-      # Pinning 1.98.0 here without clippy/rustfmt makes the later `cargo build`
-      # try to add those components and fail with a cargo-fmt proxy conflict.
+      # Install the exact toolchain `rust-toolchain.toml` pins, with the same
+      # components it lists. Installing `stable` here instead left two
+      # overlapping installs (this one, plus the implicit one `cargo build`
+      # triggers for the pinned 1.98.0 override) racing to add clippy/rustfmt,
+      # which rustup reported as a `bin/cargo-clippy` proxy conflict.
       - name: Install Rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
-          toolchain: stable
+          toolchain: "1.98.0"
           components: clippy, rustfmt
 
       - name: Cache cargo
