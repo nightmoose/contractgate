@@ -317,7 +317,8 @@ def test_redirect_to_a_loopback_address_is_not_fetched(monkeypatch):
 
     def exchange(url, method, pin):
         calls.append(url)
-        if "example.com" in url and method == "HEAD":
+        host = agent_gate.urlparse(url).hostname
+        if host == "example.com" and method == "HEAD":
             return 302, "https://127.0.0.1/latest"
         return 200, None
 
