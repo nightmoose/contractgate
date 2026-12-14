@@ -1,0 +1,30 @@
+version: "1.0"
+name: "agent_action"
+description: >
+  An outgoing post or message an agent is about to send. The contract
+  covers shape (channel, required fields); the channel-specific length
+  cap, required tags and sender-domain allowlist are per-channel policy
+  that this contract language can't express as conditional rules, so
+  they are checked by agent_gate.py's `action` command against
+  policy.yaml instead (documented in the README).
+
+ontology:
+  entities:
+    - name: channel
+      type: string
+      required: true
+      enum: ["x", "email", "slack"]
+    - name: text
+      type: string
+      required: true
+      min_length: 1
+    - name: required_tags
+      type: array
+      required: true
+      items:
+        name: tag
+        type: string
+    - name: from
+      type: string
+      required: true
+      min_length: 1
