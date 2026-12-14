@@ -1,0 +1,2 @@
+duckdb==2.0.1
+contractgate==0.4.3

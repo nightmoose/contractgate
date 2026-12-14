@@ -17,3 +17,5 @@ Set `CONTRACTGATE_API_KEY` and `CONTRACTGATE_CONTRACT_ID` and run the file with 
 | [Quarantine inspect and replay](quarantine_replay.py) | `GET /quarantine`, `POST /contracts/{id}/quarantine/replay` | Group violations, fix the contract or the producer, replay the affected ids. |
 
 AISchemaGate uses the same gateway for model output. Those guides are under [`docs/integrations/`](../../docs/integrations/).
+
+For a contract-gated load running as a MotherDuck Flight, with a Dive that shows loaded vs. quarantined rows and a replay path, see [`examples/motherduck-flight`](../motherduck-flight/README.md).
