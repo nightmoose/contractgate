@@ -818,10 +818,6 @@ async fn promote_version_handler(
     impact::record_version_impact(&state, org_id, contract_id, &version, "version_published").await;
     if contract_search::contract_search_enabled() {
         if let Some(oid) = org_id {
-            let parsed_json: Option<serde_json::Value> =
-                serde_yaml::from_str::<crate::contract::Contract>(&v.yaml_content)
-                    .ok()
-                    .and_then(|c| serde_json::to_value(c).ok());
             let identity = storage::get_contract_identity(&state.db, contract_id, Some(oid))
                 .await
                 .ok();
@@ -840,7 +836,8 @@ async fn promote_version_handler(
                     .map(|i| i.name.as_str())
                     .unwrap_or("contract"),
                 identity.as_ref().and_then(|i| i.description.as_deref()),
-                parsed_json.as_ref(),
+                None,
+                &v.yaml_content,
             )
             .await;
         }

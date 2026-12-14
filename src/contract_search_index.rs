@@ -21,6 +21,29 @@ pub fn embedding_source_text(
     )
 }
 
+/// Prefer `parsed_json` when it already has ontology entities; otherwise
+/// deserialize `yaml_content`. Bad YAML never panics: fall back to a clone
+/// of `parsed_json` (which may be `None`).
+pub fn effective_parsed_json(
+    parsed_json: Option<&serde_json::Value>,
+    yaml_content: &str,
+) -> Option<serde_json::Value> {
+    if let Some(parsed) = parsed_json {
+        let has_entities = parsed
+            .get("ontology")
+            .and_then(|o| o.get("entities"))
+            .and_then(|e| e.as_array())
+            .is_some_and(|arr| !arr.is_empty());
+        if has_entities {
+            return Some(parsed.clone());
+        }
+    }
+    match serde_yaml::from_str::<crate::contract::Contract>(yaml_content) {
+        Ok(contract) => serde_json::to_value(contract).ok(),
+        Err(_) => parsed_json.cloned(),
+    }
+}
+
 /// Upsert one contract's search row. Failures bubble to the caller.
 pub async fn upsert_contract_embedding(
     pool: &PgPool,
@@ -30,8 +53,10 @@ pub async fn upsert_contract_embedding(
     name: &str,
     description: Option<&str>,
     parsed_json: Option<&Value>,
+    yaml_content: &str,
 ) -> AppResult<()> {
-    let field_names = field_names_from_parsed(parsed_json);
+    let field_names =
+        field_names_from_parsed(effective_parsed_json(parsed_json, yaml_content).as_ref());
     let text = embedding_source_text(name, description, &field_names);
     let literal = vector_literal(&embed_text(&text));
     let algo = active_embedding_algo();
@@ -95,6 +120,7 @@ pub async fn auto_index_promoted(
     name: &str,
     description: Option<&str>,
     parsed_json: Option<&Value>,
+    yaml_content: &str,
 ) {
     if !enabled || !schema_ready {
         return;
@@ -107,6 +133,7 @@ pub async fn auto_index_promoted(
         name,
         description,
         parsed_json,
+        yaml_content,
     )
     .await
     {
@@ -150,5 +177,47 @@ mod tests {
     fn embedding_source_joins_fields() {
         let s = embedding_source_text("n", Some("d"), &["a".into(), "b".into()]);
         assert!(s.contains("a b"));
+    }
+
+    fn sample_yaml() -> &'static str {
+        r#"
+version: "1.0"
+name: sample
+ontology:
+  entities:
+    - name: user_id
+      type: string
+      required: true
+"#
+    }
+
+    #[test]
+    fn effective_parsed_json_keeps_non_empty_parsed() {
+        let parsed = serde_json::json!({
+            "ontology": {"entities": [{"name": "from_json", "type": "string"}]}
+        });
+        let out = effective_parsed_json(Some(&parsed), sample_yaml()).unwrap();
+        assert_eq!(out["ontology"]["entities"][0]["name"], "from_json");
+    }
+
+    #[test]
+    fn effective_parsed_json_falls_back_to_yaml_when_parsed_null() {
+        let out = effective_parsed_json(None, sample_yaml()).unwrap();
+        assert_eq!(out["ontology"]["entities"][0]["name"], "user_id");
+    }
+
+    #[test]
+    fn effective_parsed_json_falls_back_to_yaml_when_entities_empty() {
+        let parsed = serde_json::json!({"ontology": {"entities": []}});
+        let out = effective_parsed_json(Some(&parsed), sample_yaml()).unwrap();
+        assert_eq!(out["ontology"]["entities"][0]["name"], "user_id");
+    }
+
+    #[test]
+    fn effective_parsed_json_returns_parsed_clone_on_bad_yaml() {
+        let parsed = serde_json::json!({"name": "x"});
+        let out = effective_parsed_json(Some(&parsed), "not: [valid").unwrap();
+        assert_eq!(out["name"], "x");
+        assert!(effective_parsed_json(None, "not: [valid").is_none());
     }
 }

@@ -39,7 +39,9 @@ use crate::contract::{Contract, EgressLeakageMode, Ontology};
 use crate::contract_search_embed::{
     active_embedding_algo, embed_text, vector_literal, SUGGEST_SIMILARITY_FLOOR,
 };
-use crate::contract_search_index::{delete_stale_embedding_rows, upsert_contract_embedding};
+use crate::contract_search_index::{
+    delete_stale_embedding_rows, effective_parsed_json, upsert_contract_embedding,
+};
 use crate::contract_search_normalize::field_name_tokens;
 use crate::error::{AppError, AppResult};
 use crate::AppState;
@@ -309,8 +311,8 @@ async fn fetch_fields_for_contracts(
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let rows: Vec<(Uuid, Option<Value>)> = sqlx::query_as(
-        "SELECT DISTINCT ON (c.id) c.id, cv.parsed_json
+    let rows: Vec<(Uuid, Option<Value>, String)> = sqlx::query_as(
+        "SELECT DISTINCT ON (c.id) c.id, cv.parsed_json, cv.yaml_content
          FROM contracts c
          JOIN contract_versions cv ON cv.contract_id = c.id AND cv.state = 'stable'
          WHERE c.id = ANY($1)
@@ -322,8 +324,8 @@ async fn fetch_fields_for_contracts(
 
     Ok(rows
         .into_iter()
-        .map(|(id, parsed)| {
-            let fields = parsed
+        .map(|(id, parsed, yaml_content)| {
+            let fields = effective_parsed_json(parsed.as_ref(), &yaml_content)
                 .as_ref()
                 .map(fields_from_parsed_json)
                 .unwrap_or_default();
@@ -341,12 +343,13 @@ type StaleEmbeddingRow = (
     Option<String>,
     Uuid,
     Option<serde_json::Value>,
+    String,
 );
 
 async fn rebuild_stale_embeddings_for_org(pool: &PgPool, org_id: Uuid) -> AppResult<()> {
     let algo = active_embedding_algo();
     let rows: Vec<StaleEmbeddingRow> = sqlx::query_as(
-        "SELECT c.id, c.name, c.description, cv.id, cv.parsed_json
+        "SELECT c.id, c.name, c.description, cv.id, cv.parsed_json, cv.yaml_content
          FROM contract_search_embeddings e
          JOIN contracts c ON c.id = e.contract_id AND c.deleted_at IS NULL
          JOIN contract_versions cv ON cv.id = e.contract_version_id AND cv.state = 'stable'
@@ -356,7 +359,7 @@ async fn rebuild_stale_embeddings_for_org(pool: &PgPool, org_id: Uuid) -> AppRes
     .bind(algo)
     .fetch_all(pool)
     .await?;
-    for (contract_id, name, description, version_id, parsed_json) in rows {
+    for (contract_id, name, description, version_id, parsed_json, yaml_content) in rows {
         upsert_contract_embedding(
             pool,
             org_id,
@@ -365,6 +368,7 @@ async fn rebuild_stale_embeddings_for_org(pool: &PgPool, org_id: Uuid) -> AppRes
             &name,
             description.as_deref(),
             parsed_json.as_ref(),
+            &yaml_content,
         )
         .await?;
     }
@@ -686,7 +690,7 @@ pub async fn suggest_handler(
 // POST /contracts/search/reindex
 // ---------------------------------------------------------------------------
 
-type ReindexCandidateRow = (Uuid, String, Option<String>, Uuid, Option<Value>);
+type ReindexCandidateRow = (Uuid, String, Option<String>, Uuid, Option<Value>, String);
 
 pub async fn reindex_handler(
     State(state): State<Arc<AppState>>,
@@ -704,7 +708,7 @@ pub async fn reindex_handler(
     let removed = delete_stale_embedding_rows(&state.db, org_id).await?;
 
     let rows: Vec<ReindexCandidateRow> = sqlx::query_as(
-        "SELECT DISTINCT ON (c.id) c.id, c.name, c.description, cv.id, cv.parsed_json
+        "SELECT DISTINCT ON (c.id) c.id, c.name, c.description, cv.id, cv.parsed_json, cv.yaml_content
          FROM contracts c
          JOIN contract_versions cv ON cv.contract_id = c.id AND cv.state = 'stable'
          WHERE c.org_id = $1 AND c.deleted_at IS NULL
@@ -722,7 +726,7 @@ pub async fn reindex_handler(
     .await?;
 
     let mut indexed: i64 = 0;
-    for (contract_id, name, description, version_id, parsed_json) in &rows {
+    for (contract_id, name, description, version_id, parsed_json, yaml_content) in &rows {
         upsert_contract_embedding(
             &state.db,
             org_id,
@@ -731,6 +735,7 @@ pub async fn reindex_handler(
             name,
             description.as_deref(),
             parsed_json.as_ref(),
+            yaml_content,
         )
         .await?;
         indexed += 1;
