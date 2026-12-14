@@ -1,4 +1,6 @@
+import ipaddress
 import json
+import socket
 import sys
 from pathlib import Path
 
@@ -67,6 +69,44 @@ def test_markdown_takes_last_status_block():
 
 def test_markdown_file_passes_the_gate():
     assert run(["status", str(EXAMPLES / "state.sample.md"), "--now", NOW_ET]) == 0
+
+
+def test_heading_carries_the_date_and_end_state():
+    # The last block is the one real status files use: the clock and the
+    # result live in the heading, and the body is `- ` lines.
+    text = """Agent: claude-code
+
+## Kickoff (2026-12-10, 9:00 AM ET)
+
+End state: DONE
+Summary: older block that must not win
+Open items:
+- stale item (owner: someone)
+
+## END STATE (2026-12-14, 12:50 PM ET): UNFINISHED (dashboard page still needs a browser check)
+- Fix status headings that carry the date (owner: platform-team)
+- Keep the URL check off private addresses (owner: platform-team)
+"""
+    status = agent_gate.parse_markdown_status(text)
+    assert status["agent"] == "claude-code"
+    assert status["end_state"] == "UNFINISHED"
+    assert status["date_et"] == "2026-12-14T12:50:00-05:00"
+    assert status["summary"] == "dashboard page still needs a browser check"
+    assert status["open_items"] == [
+        {"text": "Fix status headings that carry the date", "owner": "platform-team"},
+        {"text": "Keep the URL check off private addresses", "owner": "platform-team"},
+    ]
+
+
+def test_heading_status_file_passes_the_gate(tmp_path):
+    text = """Agent: claude-code
+
+## END STATE (2026-12-14, 12:50 PM ET): UNFINISHED (dashboard page still needs a browser check)
+- Fix status headings that carry the date (owner: platform-team)
+"""
+    path = tmp_path / "STATE.md"
+    path.write_text(text)
+    assert run(["status", str(path), "--now", "2026-12-14T13:00:00-05:00"]) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -173,6 +213,119 @@ def test_load_contract_fetches_when_missing_and_no_override(monkeypatch, tmp_pat
     compiled = agent_gate.load_contract("agent_status", None)
     assert calls == ["contracts/agent_status.yaml"]
     assert compiled.contract.name == "agent_status"
+
+
+def test_oversized_input_is_a_usage_error(tmp_path):
+    path = tmp_path / "big.json"
+    path.write_bytes(b"{" + b"a" * (agent_gate.MAX_INPUT_BYTES + 1))
+    assert run(["status", str(path)]) == 2
+
+
+# ---------------------------------------------------------------------------
+# URL verification: GitHub goes through the API, and 198.18.0.0/15 is
+# allowed only when a proxy carries the request.
+# ---------------------------------------------------------------------------
+
+
+_COMMIT_URL = (
+    "https://github.com/nightmoose/contractgate/commit/"
+    "58384e8dcad85d541ead2122c110db0c082c0844"
+)
+
+
+def test_github_url_is_checked_via_the_api_not_dns(monkeypatch):
+    def explode(*_args, **_kwargs):
+        raise AssertionError("github.com must not be resolved or fetched")
+
+    monkeypatch.setattr(agent_gate.socket, "getaddrinfo", explode)
+    monkeypatch.setattr(agent_gate, "_http_exchange", explode)
+
+    def fake_get(path):
+        assert path == (
+            "/repos/nightmoose/contractgate/commits/"
+            "58384e8dcad85d541ead2122c110db0c082c0844"
+        )
+        return 200, {}
+
+    monkeypatch.setattr(agent_gate, "_github_get", fake_get)
+    assert agent_gate._verify_url_reachable(_COMMIT_URL) is None
+
+
+def test_github_url_rejects_dotdot_without_a_request(monkeypatch):
+    def explode(path):
+        raise AssertionError(path)
+
+    monkeypatch.setattr(agent_gate, "_github_get", explode)
+    err = agent_gate._verify_url_reachable("https://github.com/nightmoose/../commit/aaaaaaaa")
+    assert err
+    assert agent_gate._verify_commit_exists("foo/..", "abc1234")
+    assert agent_gate._verify_branch_contains("acme/app", "../secret", "abc1234")
+
+
+def test_benchmark_range_is_refused_unless_a_proxy_carries_the_request(monkeypatch):
+    def fake_dns(host, *_args, **_kwargs):
+        assert host == "example.com"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("198.18.1.5", 443))]
+
+    monkeypatch.setattr(agent_gate.socket, "getaddrinfo", fake_dns)
+    calls = []
+
+    def exchange(url, method, pin):
+        calls.append((url, method, pin))
+        return 200, None
+
+    monkeypatch.setattr(agent_gate, "_http_exchange", exchange)
+
+    monkeypatch.setattr(agent_gate, "_request_uses_proxy", lambda host: False)
+    refused = agent_gate._verify_url_reachable("https://example.com/evidence")
+    assert refused and "198.18" in refused
+    assert calls == []
+
+    monkeypatch.setattr(agent_gate, "_request_uses_proxy", lambda host: True)
+    assert agent_gate._verify_url_reachable("https://example.com/evidence") is None
+    assert calls and calls[0][2] is None  # proxy dials; we do not connect to 198.18
+
+
+def test_mapped_loopback_and_cgnat_are_refused():
+    mapped = ipaddress.ip_address("::ffff:127.0.0.1")
+    assert agent_gate._unsafe_ip_reason(mapped, allow_benchmark=False)
+    cgnat = ipaddress.ip_address("100.64.0.1")
+    assert agent_gate._unsafe_ip_reason(cgnat, allow_benchmark=True)
+
+
+def test_literal_benchmark_address_stays_refused_with_a_proxy(monkeypatch):
+    monkeypatch.setattr(agent_gate, "_request_uses_proxy", lambda host: True)
+    monkeypatch.setattr(
+        agent_gate, "_http_exchange", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("fetched"))
+    )
+    err = agent_gate._verify_url_reachable("https://198.18.0.5/secret")
+    assert err and "198.18" in err
+    loopback = agent_gate._verify_url_reachable("https://127.0.0.1/")
+    assert loopback and "127.0.0.1" in loopback
+
+
+def test_redirect_to_a_loopback_address_is_not_fetched(monkeypatch):
+    calls = []
+
+    def prepare(url):
+        host = agent_gate.urlparse(url).hostname
+        if host == "127.0.0.1":
+            return "host '127.0.0.1' is private/loopback address (127.0.0.1); refused", None
+        if host == "example.com":
+            return None, "93.184.216.34"
+        return f"unexpected host {host}", None
+
+    def exchange(url, method, pin):
+        calls.append(url)
+        if "example.com" in url and method == "HEAD":
+            return 302, "https://127.0.0.1/latest"
+        return 200, None
+
+    monkeypatch.setattr(agent_gate, "_prepare_public_fetch", prepare)
+    monkeypatch.setattr(agent_gate, "_http_exchange", exchange)
+    err = agent_gate._verify_url_reachable("https://example.com/evidence")
+    assert err and "127.0.0.1" in err
+    assert calls == ["https://example.com/evidence"]
 
 
 def test_load_contract_does_not_fetch_when_contract_dir_given(monkeypatch, tmp_path):

@@ -16,7 +16,11 @@ import {
   STATUS_FAIL_JSON,
   STATUS_PASS_JSON,
   checkActionPolicy,
+  currentDateEt,
+  formatHeadingDate,
   parseMarkdownStatus,
+  withCurrentMarkdownDate,
+  withCurrentStatusTimestamp,
   xWeightedLength,
 } from "./agent-gates";
 
@@ -68,6 +72,31 @@ test("xWeightedLength counts a URL as 23 chars, everything else as itself", () =
 // Markdown STATE.md parsing: takes the LAST block
 // ---------------------------------------------------------------------------
 
+test("parseMarkdownStatus reads an END STATE heading and the bullet lines under it", () => {
+  const text = `Agent: claude-code
+
+## Kickoff (2026-12-10, 9:00 AM ET)
+
+End state: DONE
+Summary: older block that must not win
+Open items:
+- stale item (owner: someone)
+
+## END STATE (2026-12-14, 12:50 PM ET): UNFINISHED (dashboard page still needs a browser check)
+- Fix status headings that carry the date (owner: platform-team)
+- Keep the URL check off private addresses (owner: platform-team)
+`;
+  const status = parseMarkdownStatus(text);
+  assert.equal(status.agent, "claude-code");
+  assert.equal(status.end_state, "UNFINISHED");
+  assert.equal(status.date_et, "2026-12-14T12:50:00-05:00");
+  assert.equal(status.summary, "dashboard page still needs a browser check");
+  assert.deepEqual(status.open_items, [
+    { text: "Fix status headings that carry the date", owner: "platform-team" },
+    { text: "Keep the URL check off private addresses", owner: "platform-team" },
+  ]);
+});
+
 test("parseMarkdownStatus takes the last '## ' block with an End state: line", () => {
   const status = parseMarkdownStatus(STATE_MD_SAMPLE);
   assert.equal(status.agent, "claude-code");
@@ -89,10 +118,35 @@ test("checkActionPolicy flags missing tags and a disallowed sender domain", () =
     channel: "x",
     text: "short post, no tag",
     required_tags: [],
-    from: "bot@unapproved-sender.example",
+    from: "agent@unapproved-sender.example",
   });
   const fields = violations.map((v) => v.field).sort();
   assert.deepEqual(fields, ["from", "required_tags"]);
+});
+
+test("a freshened status sample stays inside the contract's timestamp pattern", () => {
+  const now = new Date("2026-12-14T17:50:00Z"); // 12:50 PM Eastern Standard Time
+  const stamped = withCurrentStatusTimestamp(STATUS_PASS_JSON, now);
+  const event = JSON.parse(stamped) as { date_et: string };
+  assert.equal(event.date_et, "2026-12-14T12:50:00-05:00");
+  assert.equal(currentDateEt(now), event.date_et);
+  assert.equal(formatHeadingDate(now), "2026-12-14, 12:50 PM ET");
+  const markdown = withCurrentMarkdownDate(STATE_MD_SAMPLE, now);
+  const parsed = parseMarkdownStatus(markdown);
+  assert.equal(parsed.date_et, "2026-12-14T12:50:00-05:00");
+  assert.equal(parsed.end_state, "DONE");
+});
+
+test("the try page is public copy for AI agents and links the quickstart", () => {
+  const page = readFileSync(join(here, "../app/try/agent-gates/page.tsx"), "utf8");
+  const proxy = readFileSync(join(here, "../proxy.ts"), "utf8");
+  assert.equal(/<AuthGate[\s>]/.test(page), false);
+  assert.match(page, /AI agents/);
+  assert.match(page, /Quickstart/);
+  assert.match(page, /Put the gate in the line/);
+  assert.equal(/pricing/i.test(page), false);
+  assert.equal(/\bbots?\b/i.test(page), false);
+  assert.match(proxy, /"\/try"/);
 });
 
 test("checkActionPolicy passes a post with the required tag and an allowed sender", () => {
@@ -100,7 +154,7 @@ test("checkActionPolicy passes a post with the required tag and an allowed sende
     channel: "x",
     text: "short post #ai-agent",
     required_tags: ["#ai-agent"],
-    from: "bot@agents.example.com",
+    from: "agent@agents.example.com",
   });
   assert.deepEqual(violations, []);
 });

@@ -16,7 +16,14 @@ import {
   STATUS_PASS_JSON,
   checkActionPolicy,
   parseMarkdownStatus,
+  withCurrentMarkdownDate,
+  withCurrentStatusTimestamp,
 } from "@/lib/agent-gates";
+
+const QUICKSTART_HREF =
+  "https://github.com/nightmoose/contractgate/blob/staging/examples/agent-gates/README.md#run-it-in-one-line";
+const MAX_INPUT_CHARS = 40_000;
+const MAX_BODY_BYTES = 60 * 1024;
 
 type TabKey = "status" | "done" | "post";
 
@@ -109,6 +116,14 @@ function GateTab({
 
   const check = async () => {
     setError(null);
+    if (text.length > MAX_INPUT_CHARS) {
+      setPassed(null);
+      setViolations([]);
+      setError(
+        `That input is ${text.length.toLocaleString()} characters. The limit is ${MAX_INPUT_CHARS.toLocaleString()}.`,
+      );
+      return;
+    }
     let event: unknown;
     try {
       const trimmed = text.trim();
@@ -120,6 +135,18 @@ function GateTab({
       setPassed(null);
       setViolations([]);
       setError(e instanceof Error ? e.message : String(e));
+      return;
+    }
+
+    const bodyBytes = new TextEncoder().encode(
+      JSON.stringify({ yaml_content: contractYaml, event }),
+    ).length;
+    if (bodyBytes > MAX_BODY_BYTES) {
+      setPassed(null);
+      setViolations([]);
+      setError(
+        `That check is ${bodyBytes.toLocaleString()} bytes. The limit is ${MAX_BODY_BYTES.toLocaleString()} bytes.`,
+      );
       return;
     }
 
@@ -203,8 +230,10 @@ function GateTab({
         )}
         {allowMarkdown && (
           <p className="text-xs text-slate-600">
-            Paste JSON or a STATE.md-shaped markdown block — the last &ldquo;## &rdquo; heading
-            with an &ldquo;End state:&rdquo; line is used.
+            Paste JSON, or a status block. The last &ldquo;## &rdquo; heading is the one that is
+            checked. It can be{" "}
+            <code>END STATE (YYYY-MM-DD, H:MM AM/PM ET): UNFINISHED</code> with{" "}
+            <code>- </code> lines under it, or a block that has its own &ldquo;End state:&rdquo; line.
           </p>
         )}
       </div>
@@ -230,25 +259,35 @@ export default function AgentGatesTryPage() {
 
   return (
     <div>
-      <div className="mb-8">
+      <div className="mb-8 max-w-3xl">
         <h1 className="text-2xl font-bold">Agent self-check gates</h1>
-        <p className="text-sm text-slate-500 mt-1">
-          Check a status report, a &ldquo;done&rdquo; claim, or an outgoing post against the same
-          contracts an AI agent would run against itself. No account needed.
+        <p className="text-sm text-slate-400 mt-3 leading-relaxed">
+          Put the gate in the line. AI agents are bad at grading their own work from inside the
+          same context that produced it, so a status report, a done claim, or an outgoing post
+          has to pass a contract before anyone trusts it.
         </p>
-        <p className="text-xs text-slate-600 mt-2">
-          Schema-only here. The CLI version also verifies the commit, branch, URL and test result
-          behind a &ldquo;done&rdquo; claim — see the{" "}
+        <p className="text-sm text-slate-400 mt-2 leading-relaxed">
+          A done claim must carry evidence — a repository, a commit, and a test result — and
+          that evidence is checked mechanically, not by the model that wrote the claim. No
+          account needed.
+        </p>
+        <p className="text-xs text-slate-500 mt-3 leading-relaxed">
+          The checks on this page are the schema. The CLI also checks that the commit, the
+          branch, and the URL are real.{" "}
           <a
-            href="https://github.com/nightmoose/contractgate/tree/main/examples/agent-gates"
-            className="underline underline-offset-2 hover:text-slate-400"
+            href={QUICKSTART_HREF}
+            className="underline underline-offset-2 hover:text-slate-300"
             target="_blank"
             rel="noreferrer"
           >
-            README
+            Quickstart
           </a>
-          .
         </p>
+        <pre className="mt-3 overflow-x-auto rounded-lg border border-[#1f2937] bg-[#0a0d12] p-3 text-xs text-slate-400">
+          <code>{`pip install contractgate
+curl -fsSL https://raw.githubusercontent.com/nightmoose/contractgate/main/examples/agent-gates/agent_gate.py -o agent_gate.py
+python3 agent_gate.py status my_status.json`}</code>
+        </pre>
       </div>
 
       <div className="flex gap-2 mb-6">
@@ -271,10 +310,10 @@ export default function AgentGatesTryPage() {
         <GateTab
           key="status"
           contractYaml={STATUS_CONTRACT_YAML}
-          passJson={STATUS_PASS_JSON}
+          passJson={withCurrentStatusTimestamp(STATUS_PASS_JSON)}
           failJson={STATUS_FAIL_JSON}
           allowMarkdown
-          markdownSample={STATE_MD_SAMPLE}
+          markdownSample={withCurrentMarkdownDate(STATE_MD_SAMPLE)}
         />
       )}
       {tab === "done" && (

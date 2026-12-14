@@ -30,9 +30,9 @@ export const DONE_PASS_JSON = "{\n  \"claim\": \"Added a rate limit to the /egre
 
 export const DONE_FAIL_JSON = "{\n  \"claim\": \"Added a rate limit to the /egress endpoint\",\n  \"agent\": \"claude-code\",\n  \"evidence\": {\n    \"repo\": \"nightmoose contractgate\",\n    \"commit_sha\": \"dead\",\n    \"branch\": \"feat/egress-rate-limit\",\n    \"test_command\": \"cargo test egress_rate_limit\",\n    \"test_result\": \"passed\",\n    \"tests_passed\": 37,\n    \"tests_total\": 12\n  }\n}\n";
 
-export const ACTION_PASS_JSON = "{\n  \"channel\": \"x\",\n  \"text\": \"Shipped agent self-check gates: a mechanical gate for agent status reports, done-claims and outgoing posts. #ai-agent\",\n  \"required_tags\": [\"#ai-agent\"],\n  \"from\": \"bot@agents.example.com\"\n}\n";
+export const ACTION_PASS_JSON = "{\n  \"channel\": \"x\",\n  \"text\": \"Shipped agent self-check gates: a mechanical gate for agent status reports, done-claims and outgoing posts. #ai-agent\",\n  \"required_tags\": [\"#ai-agent\"],\n  \"from\": \"agent@agents.example.com\"\n}\n";
 
-export const ACTION_FAIL_JSON = "{\n  \"channel\": \"x\",\n  \"text\": \"Huge news: we just shipped the biggest update in our company's history and you will not believe how much better everything is now that it has landed, so go check it out immediately and see for yourself right now, today, at this very moment, without delay, at https://example.com/launch\",\n  \"required_tags\": [],\n  \"from\": \"bot@unapproved-sender.example\"\n}\n";
+export const ACTION_FAIL_JSON = "{\n  \"channel\": \"x\",\n  \"text\": \"Huge news: we just shipped the biggest update in our company's history and you will not believe how much better everything is now that it has landed, so go check it out immediately and see for yourself right now, today, at this very moment, without delay, at https://example.com/launch\",\n  \"required_tags\": [],\n  \"from\": \"agent@unapproved-sender.example\"\n}\n";
 
 export const STATE_MD_SAMPLE = "Agent: claude-code\n\n# Project STATE\n\n## Kickoff (2026-12-10, 9:00 AM ET)\n\nEnd state: UNFINISHED\nSummary: First pass on the CLI, no tests yet.\nOpen items:\n- Add tests (owner: claude-code)\n\n## Wrap-up (2026-12-14, 11:50 AM ET)\n\nEnd state: DONE\nSummary: Shipped agent self-check gates v1: three contracts, the agent_gate.py CLI, tests and the /try page.\nOpen items:\n- Wire the CLI into the nightly agent loop (owner: platform-team)\n- Add a Rust-side catalog test once the contracts stabilize (owner: claude-code)\nWaiting on: none\n";
 
@@ -91,10 +91,73 @@ function usEasternOffset(dateStr: string): "-04:00" | "-05:00" {
 const HEADING_RE = /^##[ \t]+(.*)$/gm;
 const END_STATE_RE = /^\s*[*_]{0,2}(end state|status)[*_]{0,2}\s*:/im;
 const BLOCK_DATE_RE = /\((\d{4}-\d{2}-\d{2}),\s*(\d{1,2}):(\d{2})\s*(AM|PM)\s*ET\)/i;
+const HEADING_STATE_RE =
+  /^(?:[*_]{0,2})(?:end state|status)(?:[*_]{0,2})\s+\(\d{4}-\d{2}-\d{2},\s*\d{1,2}:\d{2}\s*(?:AM|PM)\s*ET\)\s*:\s*(CANNOT FINISH|UNFINISHED|DONE)\b(.*)$/i;
 const KV_RE = /^\s*[*_]{0,2}(end state|status|summary|waiting on)[*_]{0,2}\s*:\s*(.+?)\s*$/gim;
 const OPEN_ITEMS_HEADER_RE = /^\s*[*_]{0,2}open items[*_]{0,2}\s*:?\s*$/i;
 const BULLET_RE = /^\s*[-*]\s+(.+?)\s*(?:\(owner:\s*(.+?)\))?\s*$/i;
 const AGENT_RE = /^\s*[#*_]{0,2}agent[*_]{0,2}\s*:\s*(.+?)\s*$/im;
+
+function headingNote(rest: string): string | undefined {
+  let text = rest.trim().replace(/^[*_]+|[*_]+$/g, "");
+  if (!text) return undefined;
+  if (text.startsWith("(") && text.endsWith(")") && text.indexOf("(") === text.lastIndexOf("(")) {
+    text = text.slice(1, -1).trim();
+  } else {
+    text = text.replace(/^[—–:\-]+\s*/, "").trim();
+  }
+  return text || undefined;
+}
+
+/** RFC 3339 timestamp in US Eastern, for a status example that must stay inside the 24h freshness window. */
+export function currentDateEt(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
+  let hour = get("hour");
+  if (hour === "24") hour = "00";
+  const date = `${get("year")}-${get("month")}-${get("day")}`;
+  return `${date}T${hour}:${get("minute")}:${get("second")}${usEasternOffset(date)}`;
+}
+
+/** Heading clock, `YYYY-MM-DD, H:MM AM/PM ET`, for the same instant `currentDateEt` describes. */
+export function formatHeadingDate(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  const ampm = get("dayPeriod").toUpperCase() === "PM" ? "PM" : "AM";
+  return `${get("year")}-${get("month")}-${get("day")}, ${get("hour")}:${get("minute")} ${ampm} ET`;
+}
+
+/** Rewrite `date_et` so a stored passing sample stays fresh against the live clock. */
+export function withCurrentStatusTimestamp(json: string, now = new Date()): string {
+  return json.replace(/"date_et":\s*"[^"]+"/, `"date_et": "${currentDateEt(now)}"`);
+}
+
+/** Rewrite the last heading clock so a markdown sample stays inside the freshness window. */
+export function withCurrentMarkdownDate(markdown: string, now = new Date()): string {
+  const re = /\(\d{4}-\d{2}-\d{2},\s*\d{1,2}:\d{2}\s*(?:AM|PM)\s*ET\)/gi;
+  const matches = [...markdown.matchAll(re)];
+  if (matches.length === 0) return markdown;
+  const last = matches[matches.length - 1];
+  const i = last.index ?? 0;
+  return markdown.slice(0, i) + `(${formatHeadingDate(now)})` + markdown.slice(i + last[0].length);
+}
 
 /** Same shape and rules as `parse_markdown_status()` in agent_gate.py. */
 export function parseMarkdownStatus(text: string, agentOverride?: string): ParsedStatus {
@@ -108,13 +171,16 @@ export function parseMarkdownStatus(text: string, agentOverride?: string): Parse
     const start = matches[i].index! + matches[i][0].length;
     const end = i + 1 < matches.length ? matches[i + 1].index! : text.length;
     const body = text.slice(start, end);
-    if (END_STATE_RE.test(body)) {
+    const headingText = matches[i][1].trim();
+    if (HEADING_STATE_RE.test(headingText) || END_STATE_RE.test(body)) {
       chosenBody = body;
-      chosenHeading = matches[i][1];
+      chosenHeading = headingText;
     }
   }
   if (chosenBody === null || chosenHeading === null) {
-    throw new Error("no '## ' block has an 'End state:' (or 'Status:') line");
+    throw new Error(
+      "no '## ' block has an 'End state:' line or an 'END STATE (YYYY-MM-DD, H:MM AM/PM ET): STATE' heading",
+    );
   }
 
   const dateMatch = BLOCK_DATE_RE.exec(chosenHeading);
@@ -137,9 +203,19 @@ export function parseMarkdownStatus(text: string, agentOverride?: string): Parse
     else if (key === "waiting on") waitingOn = value;
   }
 
+  const headingState = HEADING_STATE_RE.exec(chosenHeading);
+  if (headingState) {
+    if (endState === undefined) endState = headingState[1].toUpperCase();
+    if (summary === undefined) summary = headingNote(headingState[2] ?? "");
+  }
+
+  const lines = chosenBody.split("\n");
+  const hasItemsHeader = lines.some((line) => OPEN_ITEMS_HEADER_RE.test(line));
+  const looseBullets = headingState !== null && !hasItemsHeader;
+
   const openItems: ParsedOpenItem[] = [];
-  let inItems = false;
-  for (const line of chosenBody.split("\n")) {
+  let inItems = looseBullets;
+  for (const line of lines) {
     if (OPEN_ITEMS_HEADER_RE.test(line)) {
       inItems = true;
       continue;
@@ -148,6 +224,7 @@ export function parseMarkdownStatus(text: string, agentOverride?: string): Parse
     if (line.trim() === "") continue;
     const bullet = BULLET_RE.exec(line);
     if (!bullet) {
+      if (looseBullets) continue;
       inItems = false;
       continue;
     }
