@@ -1,0 +1,6 @@
+{
+  "channel": "x",
+  "text": "Huge news: we just shipped the biggest update in our company's history and you will not believe how much better everything is now that it has landed, so go check it out immediately and see for yourself right now, today, at this very moment, without delay, at https://example.com/launch",
+  "required_tags": [],
+  "from": "agent@unapproved-sender.example"
+}

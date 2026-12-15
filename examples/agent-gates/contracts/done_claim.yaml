@@ -1,0 +1,60 @@
+version: "1.0"
+name: "done_claim"
+description: >
+  A claim that some piece of work is done. The contract makes evidence
+  mandatory, not optional — a claim with no repo, commit and test result
+  attached fails to validate at all, before anyone checks whether the
+  evidence itself is true.
+
+ontology:
+  entities:
+    - name: claim
+      type: string
+      required: true
+      min_length: 1
+    - name: agent
+      type: string
+      required: true
+      min_length: 1
+    - name: evidence
+      type: object
+      required: true
+      properties:
+        - name: repo
+          type: string
+          required: true
+          pattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+        - name: commit_sha
+          type: string
+          required: true
+          pattern: "^[0-9a-f]{7,40}$"
+        - name: branch
+          type: string
+          required: true
+          min_length: 1
+        - name: url
+          type: string
+          required: false
+          format: uri
+        - name: test_command
+          type: string
+          required: true
+          min_length: 1
+        - name: test_result
+          type: string
+          required: true
+          enum: ["passed", "failed"]
+        - name: tests_passed
+          type: integer
+          required: true
+          min: 0
+        - name: tests_total
+          type: integer
+          required: true
+          min: 0
+
+cross_field:
+  - field: evidence.tests_passed
+    op: lte
+    other: evidence.tests_total
+    description: "tests_passed can't exceed tests_total — catches a miscounted or invented number."
