@@ -1,0 +1,53 @@
+version: "1.0"
+name: "agent_status"
+description: >
+  A status report an agent posts about its own progress: what it did,
+  what is still open, and who is blocking it. Mechanical gate for the
+  "agent self-check" pattern — catch a stale or malformed report before
+  it reaches a human or another agent.
+
+ontology:
+  entities:
+    - name: agent
+      type: string
+      required: true
+      min_length: 1
+    - name: date_et
+      type: timestamp
+      required: true
+      # RFC 3339 date-time, Eastern Time offset only (-05:00 standard,
+      # -04:00 daylight). A UTC or other-zone timestamp is rejected so a
+      # report can't silently drift onto a different clock.
+      pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(-05:00|-04:00)$"
+    - name: end_state
+      type: string
+      required: true
+      enum: ["DONE", "UNFINISHED", "CANNOT FINISH"]
+    - name: summary
+      type: string
+      required: true
+      min_length: 1
+    - name: open_items
+      type: array
+      required: true
+      items:
+        name: item
+        type: object
+        properties:
+          - name: text
+            type: string
+            required: true
+            min_length: 1
+          - name: owner
+            type: string
+            required: true
+            min_length: 1
+    - name: waiting_on
+      type: string
+      required: false
+
+quality:
+  - field: date_et
+    type: freshness
+    max_age_seconds: 86400
+    description: "A status report older than 24h is stale; re-check before trusting it."

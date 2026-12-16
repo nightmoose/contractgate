@@ -35,6 +35,7 @@ function page(
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const entries: MetadataRoute.Sitemap = [
     page("/playground", "weekly", 0.9),
+    page("/try/agent-gates", "weekly", 0.8),
     page("/catalog", "daily", 0.8),
   ];
   for (const path of DOC_PAGES) {

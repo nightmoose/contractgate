@@ -1,0 +1,10 @@
+{
+  "agent": "claude-code",
+  "date_et": "2026-12-14T11:30:00-05:00",
+  "end_state": "DONE",
+  "summary": "Shipped agent self-check gates v1: three contracts, the agent_gate.py CLI, tests and the /try page.",
+  "open_items": [
+    {"text": "Wire the CLI into the nightly agent loop", "owner": "platform-team"}
+  ],
+  "waiting_on": "none"
+}

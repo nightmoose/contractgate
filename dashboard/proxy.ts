@@ -38,6 +38,9 @@ const PUBLIC_ROUTES = [
   "/contracts",
   "/audit",
   "/playground",
+  // Public, no-login gate tryouts (agent self-check gates). SSR-ish client
+  // page, no AuthGate, same anonymous-friendly shape as /playground.
+  "/try",
   // /account is NOT public: signed-out visitors go to sign-in instead of a
   // sample page with made-up keys (tester polish round).
   // RFC-089 agent-facing docs. These MUST be reachable anonymously — the whole
@@ -57,7 +60,7 @@ const PUBLIC_ROUTES = [
 // round). Keep in sync with app/ (one entry per top-level directory).
 const KNOWN_TOP_LEVEL = new Set([
   "", "account", "api", "audit", "auth", "billing", "catalog", "contracts", "docs",
-  "playground", "pricing", "privacy", "scaffold", "scorecard", "terms",
+  "playground", "pricing", "privacy", "scaffold", "scorecard", "terms", "try",
   "usage", "workbench",
   // app/catalog.md/route.ts serves /catalog.md. The auth matcher already
   // excludes *.md, so this never gates; listed to keep check-known-routes.mjs

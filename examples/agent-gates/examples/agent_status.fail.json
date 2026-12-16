@@ -1,0 +1,9 @@
+{
+  "agent": "claude-code",
+  "date_et": "2026-12-13T08:00:00Z",
+  "end_state": "WIP",
+  "summary": "",
+  "open_items": [
+    {"text": "Finish the dashboard page"}
+  ]
+}

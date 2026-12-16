@@ -1,0 +1,7 @@
+# Policy for `agent_gate.py action`. Checks the contract language can't
+# express as conditional-on-channel rules: the X character cap, which tags
+# must be present, and which sender domains are allowed to post at all.
+allowed_sender_domains:
+  - agents.example.com
+required_tags:
+  - "#ai-agent"
