@@ -1,6 +1,7 @@
 const authentication = require("./authentication");
 const { addApiKey } = require("./middleware");
 const validateRecord = require("./creates/validate_record");
+const validateAiOutput = require("./creates/validate_ai_output");
 const contract = require("./triggers/contract");
 const newQuarantine = require("./triggers/new_quarantine");
 
@@ -19,6 +20,7 @@ const App = {
   },
   creates: {
     [validateRecord.key]: validateRecord,
+    [validateAiOutput.key]: validateAiOutput,
   },
 };
 
