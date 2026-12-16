@@ -39,6 +39,27 @@ POLL_INTERVAL_SEC = 3
 POLL_TIMEOUT_SEC = 280
 TERMINAL_STATUSES = {"SUCCEEDED", "FAILED", "CANCELLED"}
 
+# Smallest runner size: this Flight loads ~24 sample rows and needs no more
+# than that, and it keeps the demo working on a MotherDuck Lite plan whose
+# allowed sizes may not include this organization's larger F16 default.
+FLIGHT_INSTANCE_TYPE = "F4"
+
+# Node ids match the @flight-run lines flight.py emits for each mode branch
+# (see flight.py's "Run progress" section). Keep the two in sync: a node id
+# logged but absent here, or vice versa, shows up as a drift warning.
+FLIGHT_CHART = """\
+flowchart TD
+  mode{DCG_MODE}:::switch
+  mode -->|load| validate_load[Validate against contract]:::check
+  validate_load --> load_pass[Load passing rows]:::load
+  validate_load --> quarantine_fail[Quarantine failing rows]:::load
+  mode -->|replay| fix[Apply producer_fix]:::transform
+  fix --> validate_replay[Re-validate fixed rows]:::check
+  validate_replay --> load_replay[Load now-passing rows]:::load
+  validate_replay --> mark_failing[Mark still-failing rows]:::load
+  mode -->|reset| drop[Drop showcase tables]:::load
+"""
+
 
 def _token() -> str:
     token = os.environ.get("MOTHERDUCK_TOKEN")
@@ -109,6 +130,8 @@ def cmd_deploy(args: argparse.Namespace) -> None:
                 "requirements_txt": requirements_txt,
                 "config": config,
                 "max_runtime_sec": 300,
+                "instance_type": FLIGHT_INSTANCE_TYPE,
+                "metadata": {"chart": FLIGHT_CHART},
             },
         )
         print(f"Updated Flight {FLIGHT_NAME} ({flight_id})")
@@ -121,8 +144,9 @@ def cmd_deploy(args: argparse.Namespace) -> None:
                 "requirements_txt": requirements_txt,
                 "config": config,
                 "max_runtime_sec": 300,
-                # No schedule_cron: on-demand only. Default instance_type:
-                # the plan default always works for this small demo load.
+                "instance_type": FLIGHT_INSTANCE_TYPE,
+                "metadata": {"chart": FLIGHT_CHART},
+                # No schedule_cron: on-demand only.
             },
         )
         flight_id = created["id"]
@@ -136,20 +160,20 @@ def cmd_run(args: argparse.Namespace) -> None:
     flight_id = existing["id"]
 
     started = mcp_call("run_flight", {"id": flight_id, "config": {"DCG_MODE": args.mode}})
-    run_number = started["runNumber"]
+    run_number = started["run_number"]
     print(f"Started run {run_number} (mode={args.mode})")
 
     deadline = time.monotonic() + POLL_TIMEOUT_SEC
     status = None
     while time.monotonic() < deadline:
-        run = mcp_call("get_flight_run", {"id": flight_id, "runNumber": run_number})
+        run = mcp_call("get_flight_run", {"id": flight_id, "run_number": run_number})
         status = run.get("status")
         if status in TERMINAL_STATUSES:
             break
         time.sleep(POLL_INTERVAL_SEC)
 
     print(f"Run {run_number} status: {status}")
-    logs = mcp_call("get_flight_logs", {"id": flight_id, "runNumber": run_number, "limit": 60})
+    logs = mcp_call("get_flight_logs", {"id": flight_id, "run_number": run_number, "limit": 60})
     tail = logs.get("logs") if isinstance(logs, dict) else logs
     print("--- log tail ---")
     print(tail)
@@ -162,7 +186,9 @@ def cmd_verify(args: argparse.Namespace) -> None:
     schema = "dcg_showcase"
 
     def q(sql: str) -> Any:
-        return mcp_call("query", {"database": database, "sql": sql})
+        # Every statement below is already fully qualified ("db"."schema".table),
+        # so no extra database/context argument is needed for the query tool.
+        return mcp_call("query", {"sql": sql})
 
     print("Row counts:")
     print(q(f'SELECT COUNT(*) AS n FROM "{database}"."{schema}".charges'))

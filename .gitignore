@@ -69,6 +69,12 @@ sdks/python/pytest-cache-files-*/
 sdks/python/.mypy_cache/
 sdks/python/.ruff_cache/
 
+# examples/motherduck-flight — local test/self-check byproducts, never committed
+examples/motherduck-flight/__pycache__/
+examples/motherduck-flight/**/__pycache__/
+examples/motherduck-flight/**/*.pyc
+examples/motherduck-flight/.pytest_cache/
+
 # Claude
 .claude/
 

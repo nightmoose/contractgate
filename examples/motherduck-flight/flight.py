@@ -544,8 +544,8 @@ def _insert_gate_run(
 # Run progress — see the "Making a run visualizable" MotherDuck guide. The
 # matching Mermaid chart (node ids: mode, validate_load, load_pass,
 # quarantine_fail, fix, validate_replay, load_replay, mark_failing, drop)
-# lives in deploy.py's ``metadata.chart``, not here — a chart declaration
-# does not belong in Flight source.
+# lives in deploy.py's ``FLIGHT_CHART``, sent as ``metadata.chart`` — not
+# here, since a chart declaration does not belong in Flight source.
 # ---------------------------------------------------------------------------
 
 
@@ -635,11 +635,19 @@ def run_replay(con: Any, database: str, schema: str) -> dict[str, Any]:
     ).fetchall()
     quarantine_ids = [row[0] for row in open_rows]
     original_events = [json.loads(row[1]) for row in open_rows]
-    fixed_events = [producer_fix(event) for event in original_events]
 
+    _progress("mode", "ok", branch="replay")
+    _progress("fix", "running")
+    fixed_events = [producer_fix(event) for event in original_events]
+    _progress("fix", "ok", rows=len(fixed_events))
+
+    _progress("validate_replay", "running")
     results = validate_events(fixed_events)
+    _progress("validate_replay", "ok", rows=len(results))
+
     charge_rows = []
     replayed_ids: list[str] = []
+    still_failing_params: list[list[Any]] = []
     now = datetime.now(timezone.utc)
     for quarantine_id, result in zip(quarantine_ids, results):
         if result["passed"]:
@@ -649,16 +657,11 @@ def run_replay(con: Any, database: str, schema: str) -> dict[str, Any]:
             first = result["violations"][0] if result["violations"] else {
                 "field": "", "kind": "", "message": "",
             }
-            con.execute(
-                f"""
-                UPDATE {qname(database, schema, 'charges_quarantine')}
-                SET status = 'still_failing', replayed_at = ?, violations = ?,
-                    first_violation_field = ?, first_violation_kind = ?, first_violation_message = ?
-                WHERE quarantine_id = ?
-                """,
-                [now, json.dumps(result["violations"]), first["field"], first["kind"], first["message"], quarantine_id],
+            still_failing_params.append(
+                [now, json.dumps(result["violations"]), first["field"], first["kind"], first["message"], quarantine_id]
             )
 
+    _progress("load_replay", "running")
     _insert_charges(con, database, schema, charge_rows)
     if replayed_ids:
         placeholders = ", ".join(["?"] * len(replayed_ids))
@@ -670,6 +673,25 @@ def run_replay(con: Any, database: str, schema: str) -> dict[str, Any]:
             """,
             [now, *replayed_ids],
         )
+    _progress(
+        "load_replay", "ok", rows=len(charge_rows), effect=f"table:{database}.{schema}.charges",
+    )
+
+    _progress("mark_failing", "running")
+    for params in still_failing_params:
+        con.execute(
+            f"""
+            UPDATE {qname(database, schema, 'charges_quarantine')}
+            SET status = 'still_failing', replayed_at = ?, violations = ?,
+                first_violation_field = ?, first_violation_kind = ?, first_violation_message = ?
+            WHERE quarantine_id = ?
+            """,
+            params,
+        )
+    _progress(
+        "mark_failing", "ok", rows=len(still_failing_params),
+        effect=f"table:{database}.{schema}.charges_quarantine",
+    )
 
     still_failing = len(quarantine_ids) - len(replayed_ids)
     _insert_gate_run(
@@ -688,10 +710,13 @@ def run_replay(con: Any, database: str, schema: str) -> dict[str, Any]:
 def run_reset(con: Any, database: str, schema: str) -> dict[str, Any]:
     """Drop the showcase tables so the next ``load`` starts clean."""
     ensure_schema(con, database, schema)
+    _progress("mode", "ok", branch="reset")
+    _progress("drop", "running")
     dropped = []
     for table in ("charges", "charges_quarantine", "gate_runs"):
         con.execute(f"DROP TABLE IF EXISTS {qname(database, schema, table)}")
         dropped.append(table)
+    _progress("drop", "ok", rows=len(dropped), effect=f"table:{database}.{schema}.*")
     return {"mode": "reset", "dropped": dropped}
 
 
@@ -751,4 +776,9 @@ if __name__ == "__main__":
     if "--self-check" in sys.argv:
         _self_check()
     else:
-        main()
+        try:
+            main()
+            print("@flight-run @flight ok exit=0", flush=True)
+        except Exception:
+            print("@flight-run @flight failed exit=1", flush=True)
+            raise

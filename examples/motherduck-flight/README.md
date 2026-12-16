@@ -104,6 +104,11 @@ python deploy.py dive                # publish/update the Dive, prints its URL
 (`dcg-contract-gated-load`) and updates it in place if it already exists.
 Same for `dive`, by title (`DataContractGate quarantine board`).
 
+The Flight is on-demand only (no `schedule_cron`) and runs on the smallest
+instance size (`F4`), so the showcase also works on a MotherDuck Lite plan.
+`deploy.py` also publishes a step-by-step run chart (`metadata.chart`) that
+mirrors the `@flight-run` progress lines `flight.py` emits for each mode.
+
 ## Optional: hosted gateway mode
 
 By default, validation runs entirely offline (`contractgate`'s local
