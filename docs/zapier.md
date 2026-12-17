@@ -73,3 +73,24 @@ A dry-run reject halts (when the stop switch is on) and quarantines nothing.
 | Violations | empty | One line per violation: `field: message` |
 | Quarantine ID | empty | The quarantine row, unless this was a dry run |
 | Contract Version | The version that ran | The version that ran |
+
+## Validate AI Output
+
+**Validate AI Output** checks one LLM step's JSON output against a contract before it ships. It calls `POST /egress/{contract_id}` — the egress side of the same gateway Validate Record uses for ingestion.
+
+Put it after an AI step (ChatGPT, Claude, or similar) and before the step that writes the output. Map the AI step's text output into **AI Output**. A markdown code fence around it (```` ```json ... ``` ````) is stripped automatically.
+
+If the AI step's output isn't one JSON object — it's not valid JSON, it's an array, or it's some other bare value — Validate AI Output treats that as a failure on its own, without calling the gateway.
+
+Inputs:
+
+- **Contract** — the contract this output has to satisfy, listed from the API key.
+- **AI Output** — the AI step's raw text output.
+- **Contract Version** — leave blank to use the latest stable version.
+- **On failure** — `block`, `fail`, or `tag`. Default `fail`, which is right for one AI output: a failing output must not ship. Block and Tag matter for multi-record batches; here Payload is still null on any failure regardless of which you pick.
+- **Stop the Zap when the output fails** — on by default. Turn it off only if a later Path or Filter should handle the failure, or a follow-up AI step should retry using Repair Instructions.
+- **Dry run** — off by default. On checks the output without writing an audit row, a quarantine row, or usage.
+
+Outputs: Passed, Contract Version, Violation Count, Violations, Repair Instructions, Payload (null on failure), AI Output (parsed), Disposition, Dry Run, Quarantined Count.
+
+To retry a failing output: turn **Stop the Zap when the output fails** off, map **Repair Instructions** into a follow-up AI step, then check again with a Path or Filter on **Passed**.
