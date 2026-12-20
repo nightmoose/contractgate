@@ -31,7 +31,9 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
-use crate::storage::{AuditEntryInsert, ForwardEventInsert, QuarantineEventInsert};
+use crate::storage::{
+    ApiRequestLogInsert, AuditEntryInsert, ForwardEventInsert, QuarantineEventInsert,
+};
 
 /// A single durable-write request handed to the background worker.
 ///
@@ -55,6 +57,8 @@ pub enum WriteJob {
         rows: Vec<ForwardEventInsert>,
         store_payloads: bool,
     },
+    /// `/v1/*` request-visibility rows (RFC: v1 request visibility).
+    ApiRequestLog { rows: Vec<ApiRequestLogInsert> },
 }
 
 impl WriteJob {
@@ -64,6 +68,7 @@ impl WriteJob {
             WriteJob::Audit { .. } => "audit",
             WriteJob::Quarantine { .. } => "quarantine",
             WriteJob::Forward { .. } => "forward",
+            WriteJob::ApiRequestLog { .. } => "api_request_log",
         }
     }
 }
@@ -90,6 +95,14 @@ pub trait WriteSink: Send + Sync + 'static {
         &self,
         rows: Vec<ForwardEventInsert>,
         store_payloads: bool,
+    ) -> impl std::future::Future<Output = ()> + Send;
+
+    /// Persist a batch of `/v1/*` request-visibility rows. Best-effort: a
+    /// failure here must never surface to the request that was already
+    /// answered, so it is only logged.
+    fn flush_api_request_log(
+        &self,
+        rows: Vec<ApiRequestLogInsert>,
     ) -> impl std::future::Future<Output = ()> + Send;
 
     fn meter(
@@ -140,6 +153,15 @@ impl WriteSink for PgSink {
         }
     }
 
+    async fn flush_api_request_log(&self, rows: Vec<ApiRequestLogInsert>) {
+        if let Err(e) = crate::storage::log_api_requests_batch(&self.pool, &rows).await {
+            tracing::warn!(
+                "write queue: api_request_log write failed ({} rows): {e:?}",
+                rows.len()
+            );
+        }
+    }
+
     async fn meter(&self, org: Option<Uuid>, event_count: usize) {
         crate::metering::record_batch_usage_blocking(&self.pool, org, event_count).await;
     }
@@ -173,6 +195,7 @@ pub struct WriteQueue {
     shutdown: Arc<Notify>,
     worker: Mutex<Option<JoinHandle<()>>>,
     dropped: Arc<AtomicU64>,
+    submitted: Arc<AtomicU64>,
 }
 
 impl WriteQueue {
@@ -186,12 +209,14 @@ impl WriteQueue {
         let (tx, rx) = mpsc::channel(cfg.capacity);
         let shutdown = Arc::new(Notify::new());
         let dropped = Arc::new(AtomicU64::new(0));
+        let submitted = Arc::new(AtomicU64::new(0));
         let worker = tokio::spawn(run_worker(rx, Arc::clone(&shutdown), sink, cfg));
         WriteQueue {
             tx,
             shutdown,
             worker: Mutex::new(Some(worker)),
             dropped,
+            submitted,
         }
     }
 
@@ -207,6 +232,8 @@ impl WriteQueue {
             )
             .increment(1);
             tracing::warn!(kind, "write queue full; dropping background {kind} write");
+        } else {
+            self.submitted.fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -214,6 +241,13 @@ impl WriteQueue {
     /// tests and for cheap introspection).
     pub fn dropped_count(&self) -> u64 {
         self.dropped.load(Ordering::Relaxed)
+    }
+
+    /// Total jobs accepted onto the channel since boot (not necessarily
+    /// flushed to the DB yet — just enqueued). Used by tests to observe that
+    /// a request did or did not enqueue a write without needing a live DB.
+    pub fn submitted_count(&self) -> u64 {
+        self.submitted.load(Ordering::Relaxed)
     }
 
     /// Signal the worker to flush everything still queued and exit, waiting at
@@ -251,6 +285,7 @@ async fn flush<S: WriteSink>(sink: &S, jobs: Vec<WriteJob>) {
     let mut audit: HashMap<bool, AuditGroup> = HashMap::new();
     let mut quarantine: HashMap<bool, Vec<QuarantineEventInsert>> = HashMap::new();
     let mut forward: HashMap<bool, Vec<ForwardEventInsert>> = HashMap::new();
+    let mut api_request_log: Vec<ApiRequestLogInsert> = Vec::new();
 
     for job in jobs {
         match job {
@@ -282,6 +317,9 @@ async fn flush<S: WriteSink>(sink: &S, jobs: Vec<WriteJob>) {
                     forward.entry(store_payloads).or_default().extend(rows);
                 }
             }
+            WriteJob::ApiRequestLog { rows } => {
+                api_request_log.extend(rows);
+            }
         }
     }
 
@@ -303,6 +341,9 @@ async fn flush<S: WriteSink>(sink: &S, jobs: Vec<WriteJob>) {
     }
     for (store_payloads, rows) in forward {
         sink.flush_forward(rows, store_payloads).await;
+    }
+    if !api_request_log.is_empty() {
+        sink.flush_api_request_log(api_request_log).await;
     }
 }
 
@@ -377,6 +418,7 @@ mod tests {
         audit_batches: StdMutex<Vec<usize>>,
         quarantine_batches: StdMutex<Vec<usize>>,
         forward_batches: StdMutex<Vec<usize>>,
+        api_request_log_batches: StdMutex<Vec<usize>>,
         meter_calls: StdMutex<Vec<(Option<Uuid>, usize)>>,
     }
 
@@ -390,6 +432,12 @@ mod tests {
         }
         async fn flush_forward(&self, rows: Vec<ForwardEventInsert>, _store_payloads: bool) {
             self.forward_batches.lock().unwrap().push(rows.len());
+        }
+        async fn flush_api_request_log(&self, rows: Vec<ApiRequestLogInsert>) {
+            self.api_request_log_batches
+                .lock()
+                .unwrap()
+                .push(rows.len());
         }
         async fn meter(&self, org: Option<Uuid>, event_count: usize) {
             self.meter_calls.lock().unwrap().push((org, event_count));
@@ -438,6 +486,34 @@ mod tests {
         );
     }
 
+    fn api_request_log_row(status: i32) -> ApiRequestLogInsert {
+        ApiRequestLogInsert {
+            org_id: None,
+            key_prefix: Some("cg_live_b6f5".to_string()),
+            method: "POST".to_string(),
+            path: "/v1/ingest/{contract_id}".to_string(),
+            status,
+            latency_ms: 5,
+        }
+    }
+
+    #[tokio::test]
+    async fn flush_coalesces_api_request_log_jobs() {
+        let sink = Arc::new(RecordingSink::default());
+        let jobs = vec![
+            WriteJob::ApiRequestLog {
+                rows: vec![api_request_log_row(200)],
+            },
+            WriteJob::ApiRequestLog {
+                rows: vec![api_request_log_row(400), api_request_log_row(500)],
+            },
+        ];
+        flush(&Arc::clone(&sink), jobs).await;
+
+        // Two jobs → one coalesced batch of 3 rows, covering 2xx/4xx/5xx.
+        assert_eq!(*sink.api_request_log_batches.lock().unwrap(), vec![3]);
+    }
+
     /// Sink whose audit writes always fail, to prove metering is gated on a
     /// successful audit write (no over-count of usage past `audit_log` truth).
     #[derive(Default)]
@@ -451,6 +527,7 @@ mod tests {
         }
         async fn flush_quarantine(&self, _rows: Vec<QuarantineEventInsert>, _sp: bool) {}
         async fn flush_forward(&self, _rows: Vec<ForwardEventInsert>, _sp: bool) {}
+        async fn flush_api_request_log(&self, _rows: Vec<ApiRequestLogInsert>) {}
         async fn meter(&self, org: Option<Uuid>, event_count: usize) {
             self.meter_calls.lock().unwrap().push((org, event_count));
         }
