@@ -4142,6 +4142,36 @@ mod request_visibility_tests {
         TestServer::new(app)
     }
 
+    /// `tracing`'s per-callsite `Interest` cache is a *global*, process-wide
+    /// cache: the first thread anywhere in the binary to hit the
+    /// `http_request` callsite in [`request_visibility`] permanently decides
+    /// (via [`tracing::callsite::rebuild_interest_cache`]) whether that
+    /// callsite is ever looked at again, unless something rebuilds the cache
+    /// afterwards. Under `cargo test`'s default parallelism, some *other*
+    /// test can win that race while no subscriber is installed on its
+    /// thread, caching the callsite as `Interest::never()` — after which
+    /// even a test with its own correctly-configured subscriber sees zero
+    /// events, because the cached `never()` short-circuits before the
+    /// subscriber is ever consulted again. Every test that exercises this
+    /// code path must therefore (a) install a subscriber *before* making any
+    /// request, and (b) force a rebuild right after installing it, so the
+    /// cache is always re-evaluated against a live, INFO-permissive
+    /// subscriber before the request fires. This guards against the
+    /// `non_ready_request_logs_fields_and_ready_is_skipped` CI flake
+    /// (observed as "exactly one request should have been logged: ... left:
+    /// 0, right: 1").
+    fn capturing_subscriber() -> (SharedBuf, tracing::subscriber::DefaultGuard) {
+        let buf = SharedBuf::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(buf.clone())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::INFO)
+            .finish();
+        let guard = tracing::subscriber::set_default(subscriber);
+        tracing::callsite::rebuild_interest_cache();
+        (buf, guard)
+    }
+
     /// (a) A non-`/ready` request gets one structured INFO line with the
     /// documented fields; `/ready` itself is skipped entirely.
     #[tokio::test]
@@ -4149,13 +4179,7 @@ mod request_visibility_tests {
         let state = Arc::new(AppState::new(dead_pool(), false, None, None));
         let server = make_server(state);
 
-        let buf = SharedBuf::default();
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(buf.clone())
-            .with_ansi(false)
-            .with_max_level(tracing::Level::INFO)
-            .finish();
-        let _guard = tracing::subscriber::set_default(subscriber);
+        let (buf, _guard) = capturing_subscriber();
 
         // Dead pool → /ready itself reports 503, which is beside the point:
         // what matters is that it produces no "http_request" log line at all.
@@ -4197,13 +4221,7 @@ mod request_visibility_tests {
         let server = make_server(state.clone());
         let fake_key = "cg_live_b6f5d3a9c1e2f0001122334455";
 
-        let buf = SharedBuf::default();
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(buf.clone())
-            .with_ansi(false)
-            .with_max_level(tracing::Level::INFO)
-            .finish();
-        let _guard = tracing::subscriber::set_default(subscriber);
+        let (buf, _guard) = capturing_subscriber();
 
         let resp = server.get(&path).add_header("x-api-key", fake_key).await;
         assert_eq!(resp.status_code(), StatusCode::UNAUTHORIZED);
@@ -4225,6 +4243,11 @@ mod request_visibility_tests {
         drop(_guard);
 
         // --- 5xx: dev_no_auth bypasses auth entirely, handler hits the dead pool ---
+        // Keep a subscriber installed here too (even though this half doesn't
+        // assert on log content): see `capturing_subscriber`'s doc comment —
+        // exercising this code path with no subscriber at all is what can
+        // poison the global callsite cache for every other test.
+        let (_buf_500, _guard_500) = capturing_subscriber();
         let state_500 = Arc::new(AppState::new(dead_pool(), true, None, None));
         let server_500 = make_server(state_500.clone());
         let resp_500 = server_500.get(&path).await;
@@ -4241,6 +4264,11 @@ mod request_visibility_tests {
     async fn non_v1_calls_never_enqueue() {
         let state = Arc::new(AppState::new(dead_pool(), false, None, None));
         let server = make_server(state.clone());
+
+        // See `capturing_subscriber`'s doc comment: this test doesn't assert
+        // on log content, but it still exercises the `http_request` callsite
+        // and must not do so with zero subscriber installed.
+        let (_buf, _guard) = capturing_subscriber();
 
         let resp = server.get("/openapi.json").await;
         assert_eq!(resp.status_code(), StatusCode::OK);
