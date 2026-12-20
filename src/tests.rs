@@ -4164,14 +4164,15 @@ mod request_visibility_tests {
                 },
             ));
 
-        let authed_non_v1 = Router::new()
-            .route("/contracts", get(ok_handler))
-            .layer(middleware::from_fn(
-                move |req: axum::extract::Request, next: middleware::Next| {
-                    record_resolved_org(&req, org_id);
-                    next.run(req)
-                },
-            ));
+        let authed_non_v1 =
+            Router::new()
+                .route("/contracts", get(ok_handler))
+                .layer(middleware::from_fn(
+                    move |req: axum::extract::Request, next: middleware::Next| {
+                        record_resolved_org(&req, org_id);
+                        next.run(req)
+                    },
+                ));
 
         let app = Router::new()
             .merge(authed_v1)
