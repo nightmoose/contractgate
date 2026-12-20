@@ -101,6 +101,7 @@ mod openapi_schemas;
 mod replay;
 mod report;
 mod request_limits;
+mod request_log;
 mod scaffold_handler;
 mod scorecard;
 mod security_headers;
@@ -1812,8 +1813,10 @@ async fn require_api_key(
                         return Err(error::AppError::RateLimitExceeded(outcome));
                     }
                     // Same reuse as the API-key path below.
+                    let org_id = validated.org_id;
                     request.extensions_mut().insert(outcome.clone());
                     request.extensions_mut().insert(validated);
+                    request_log::record_resolved_org(&request, org_id);
                     return Ok(with_rate_limit_headers(next.run(request).await, &outcome));
                 }
                 Err(e) => {
@@ -1872,10 +1875,12 @@ async fn require_api_key(
             // Handlers that report rate-limit headers (v1 ingest) reuse
             // this outcome; checking again would spend a second token
             // and halve the key's effective rate.
+            let org_id = validated.org_id;
             request.extensions_mut().insert(outcome.clone());
             // Inject the validated key into request extensions so
             // downstream handlers can scope queries to the correct org.
             request.extensions_mut().insert(validated);
+            request_log::record_resolved_org(&request, org_id);
             return Ok(with_rate_limit_headers(next.run(request).await, &outcome));
         }
     }
@@ -2689,6 +2694,15 @@ fn build_router(state: Arc<AppState>) -> Router {
         // body-limit 413s, extractor 400/415s and unmatched-route 404/405s.
         .layer(middleware::from_fn(error::json_error_bodies))
         .layer(middleware::from_fn(observability::track_requests))
+        // Request visibility (RFC: v1 request visibility): structured INFO
+        // log per non-/ready request, plus a fire-and-forget api_request_log
+        // row per /v1/* call. Needs `State` to reach the write queue, so it
+        // is layered with its own `from_fn_with_state` rather than folded
+        // into `track_requests`.
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            request_log::request_visibility,
+        ))
         .layer(TraceLayer::new_for_http())
         // 30s budget. Logs the route and the stage that was in progress
         // (`handler`, `pool_acquire`, `db_statement`) and returns 504. Every

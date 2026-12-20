@@ -4050,6 +4050,209 @@ mod rfc053_ready_tests {
 }
 
 // ---------------------------------------------------------------------------
+// v1 request visibility: structured log line + api_request_log enqueue
+// ---------------------------------------------------------------------------
+//
+// No live DB needed: `connect_lazy` builds a pool that only fails once a
+// query actually runs, and the write queue's `submit()` only needs the
+// channel to accept the job — the background flush to Postgres (which would
+// fail against this pool) happens after the request has already answered,
+// so it can never turn a dropped/failed background write into a failed
+// request.
+
+#[cfg(test)]
+mod request_visibility_tests {
+    use axum::http::StatusCode;
+    use axum::middleware;
+    use axum::routing::get;
+    use axum::Router;
+    use axum_test::TestServer;
+    use std::sync::{Arc, Mutex};
+
+    use super::super::{require_api_key, v1_contract_version_handler, AppState};
+    use crate::request_log::request_visibility;
+
+    /// Captures every formatted log line written while this is the active
+    /// subscriber, so tests can assert on the structured fields `tracing`
+    /// emits without scraping real log output.
+    #[derive(Clone, Default)]
+    struct SharedBuf(Arc<Mutex<Vec<u8>>>);
+
+    impl SharedBuf {
+        fn text(&self) -> String {
+            String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+        }
+    }
+
+    impl std::io::Write for SharedBuf {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for SharedBuf {
+        type Writer = SharedBuf;
+        fn make_writer(&'a self) -> Self::Writer {
+            self.clone()
+        }
+    }
+
+    /// Dead pool: connects lazily, so building `AppState` never touches the
+    /// network. Any query against it fails fast (connection refused), which
+    /// is exactly the DB-error path these tests exercise for the 500 case.
+    fn dead_pool() -> sqlx::PgPool {
+        sqlx::PgPool::connect_lazy("postgres://invalid:5432/none").expect("lazy connect")
+    }
+
+    /// Mirrors the real router's shape (public routes bare, `/v1/*` behind
+    /// `require_api_key`), both wrapped by the global `request_visibility`
+    /// layer — same nesting `main.rs::build_router` uses, just trimmed to
+    /// the handful of routes these tests need.
+    fn make_server(state: Arc<AppState>) -> TestServer {
+        let v1 = Router::new()
+            .route(
+                "/v1/contracts/{contract_id}/version",
+                get(v1_contract_version_handler),
+            )
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                require_api_key,
+            ));
+
+        let public = Router::new()
+            .route("/ready", get(super::super::ready_handler))
+            .route(
+                "/openapi.json",
+                get(super::super::v1_ingest::openapi_handler),
+            );
+
+        let app = Router::new()
+            .merge(public)
+            .merge(v1)
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                request_visibility,
+            ))
+            .with_state(state);
+
+        TestServer::new(app)
+    }
+
+    /// (a) A non-`/ready` request gets one structured INFO line with the
+    /// documented fields; `/ready` itself is skipped entirely.
+    #[tokio::test]
+    async fn non_ready_request_logs_fields_and_ready_is_skipped() {
+        let state = Arc::new(AppState::new(dead_pool(), false, None, None));
+        let server = make_server(state);
+
+        let buf = SharedBuf::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(buf.clone())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::INFO)
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+
+        // Dead pool → /ready itself reports 503, which is beside the point:
+        // what matters is that it produces no "http_request" log line at all.
+        let ready = server.get("/ready").await;
+        assert_eq!(ready.status_code(), StatusCode::SERVICE_UNAVAILABLE);
+
+        let resp = server.get("/openapi.json").await;
+        assert_eq!(resp.status_code(), StatusCode::OK);
+
+        let logs = buf.text();
+        assert_eq!(
+            logs.matches("http_request").count(),
+            1,
+            "exactly one request should have been logged: {logs}"
+        );
+        assert!(logs.contains("path=/openapi.json"), "{logs}");
+        assert!(logs.contains("method=GET"), "{logs}");
+        assert!(logs.contains("status=200"), "{logs}");
+        assert!(logs.contains("latency_ms="), "{logs}");
+        // No key was presented and auth never ran on this route.
+        assert!(logs.contains("org_id= key_prefix= method=GET"), "{logs}");
+        assert!(!logs.contains("path=/ready"), "{logs}");
+    }
+
+    /// (b) `/v1/*` calls enqueue an `api_request_log` row for both a 4xx
+    /// (bad/missing key) and a 5xx (auth bypassed, DB unreachable) outcome,
+    /// and the fake key never appears in full anywhere in the log output.
+    #[tokio::test]
+    async fn v1_calls_enqueue_rows_for_4xx_and_5xx_without_leaking_the_key() {
+        let contract_id = "00000000-0000-0000-0000-000000000000";
+        let path = format!("/v1/contracts/{contract_id}/version");
+        // The logged `path` is the route *template* (Axum's `MatchedPath`),
+        // not the resolved URI — same low-cardinality choice as the existing
+        // Prometheus route label in `observability::track_requests`.
+        let route_template = "/v1/contracts/{contract_id}/version";
+
+        // --- 4xx: a key-shaped header that doesn't validate (dead DB) ---
+        let state = Arc::new(AppState::new(dead_pool(), false, None, None));
+        let server = make_server(state.clone());
+        let fake_key = "cg_live_b6f5d3a9c1e2f0001122334455";
+
+        let buf = SharedBuf::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(buf.clone())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::INFO)
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+
+        let resp = server.get(&path).add_header("x-api-key", fake_key).await;
+        assert_eq!(resp.status_code(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            state.write_queue.submitted_count(),
+            1,
+            "a 401 /v1/* call must still enqueue a row"
+        );
+
+        let logs = buf.text();
+        assert!(logs.contains(&format!("path={route_template}")), "{logs}");
+        assert!(logs.contains("status=401"), "{logs}");
+        // Only the 12-char prefix is ever logged — never the raw key.
+        assert!(logs.contains("key_prefix=cg_live_b6f5"), "{logs}");
+        assert!(
+            !logs.contains(fake_key),
+            "the full API key must never appear in logs: {logs}"
+        );
+        drop(_guard);
+
+        // --- 5xx: dev_no_auth bypasses auth entirely, handler hits the dead pool ---
+        let state_500 = Arc::new(AppState::new(dead_pool(), true, None, None));
+        let server_500 = make_server(state_500.clone());
+        let resp_500 = server_500.get(&path).await;
+        assert_eq!(resp_500.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(
+            state_500.write_queue.submitted_count(),
+            1,
+            "a 500 /v1/* call must still enqueue a row"
+        );
+    }
+
+    /// (c) Non-`/v1/*` calls never touch the write queue at all.
+    #[tokio::test]
+    async fn non_v1_calls_never_enqueue() {
+        let state = Arc::new(AppState::new(dead_pool(), false, None, None));
+        let server = make_server(state.clone());
+
+        let resp = server.get("/openapi.json").await;
+        assert_eq!(resp.status_code(), StatusCode::OK);
+        assert_eq!(
+            state.write_queue.submitted_count(),
+            0,
+            "a non-/v1/* call must not enqueue an api_request_log row"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
 // RFC-052 follow-up: unknown-kid debounce on the failure path
 // ---------------------------------------------------------------------------
 //

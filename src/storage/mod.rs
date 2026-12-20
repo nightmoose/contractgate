@@ -27,6 +27,7 @@ mod publication;
 mod quarantine_plan;
 mod replay;
 mod report;
+mod request_log;
 mod usage;
 
 pub use audit::*;
@@ -38,4 +39,5 @@ pub use publication::*;
 pub use quarantine_plan::*;
 pub use replay::*;
 pub use report::*;
+pub use request_log::*;
 pub use usage::*;
