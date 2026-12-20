@@ -1,9 +1,11 @@
-//! `/v1/*` request visibility — `api_request_log` writes (migration 060).
+//! API request visibility — `api_request_log` writes (migration 060).
 //!
-//! Purely operational: one row per `/v1/*` call, written fire-and-forget
-//! from the background write queue so it never adds latency to the request
-//! it describes. Never holds the raw API key — only the `key_prefix` the
-//! caller already exposes in its own requests.
+//! Purely operational: one row per API call — every endpoint except
+//! health/readiness/metrics probes and static assets, see
+//! `crate::request_log::is_excluded_from_api_request_log` — written
+//! fire-and-forget from the background write queue so it never adds latency
+//! to the request it describes. Never holds the raw API key — only the
+//! `key_prefix` the caller already exposes in its own requests.
 
 use crate::error::{AppResult, DbOpContext};
 use sqlx::PgPool;

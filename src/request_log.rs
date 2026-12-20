@@ -1,5 +1,7 @@
-//! `/v1/*` request visibility: one structured INFO log line per request, and
-//! one fire-and-forget `api_request_log` row per `/v1/*` call.
+//! API request visibility: one structured INFO log line per request, and
+//! one fire-and-forget `api_request_log` row for every API call — i.e.
+//! everything except health/readiness/metrics probes and static assets
+//! (see [`is_excluded_from_api_request_log`]).
 //!
 //! Layered globally (alongside [`crate::observability::track_requests`]), so
 //! it sees every request after routing but before — and after — the
@@ -46,6 +48,38 @@ fn is_probe_path(path: &str) -> bool {
     path == "/ready" || path == "/health"
 }
 
+/// File extensions served as static assets — never real API traffic, so
+/// never worth a row in `api_request_log`.
+const STATIC_ASSET_EXTENSIONS: &[&str] = &[
+    ".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".woff", ".woff2", ".ttf",
+    ".map",
+];
+
+/// Paths excluded from `api_request_log`: health/readiness/metrics probes
+/// (exact match or `/…/` prefix, so sub-paths like `/health/live` are caught
+/// too) and static assets, identified either by a known path or by a
+/// trailing file extension. Everything else — `/v1/*` and every other API
+/// route, authenticated or not — gets a row.
+fn is_excluded_from_api_request_log(path: &str) -> bool {
+    const PROBE_PREFIXES: &[&str] = &["/ready", "/health", "/metrics"];
+    if PROBE_PREFIXES
+        .iter()
+        .any(|p| path == *p || path.starts_with(&format!("{p}/")))
+    {
+        return true;
+    }
+
+    if path == "/favicon.ico" || path == "/robots.txt" {
+        return true;
+    }
+    if path.starts_with("/assets/") || path.starts_with("/static/") {
+        return true;
+    }
+    STATIC_ASSET_EXTENSIONS
+        .iter()
+        .any(|ext| path.ends_with(ext))
+}
+
 /// Extract a safe, non-secret prefix from the `x-api-key` header, if present
 /// and shaped like a DataContractGate key. Never returns anything beyond the
 /// first 12 characters, and never looks at `Authorization`.
@@ -70,9 +104,10 @@ pub fn record_resolved_org(req: &Request, org_id: Uuid) {
 }
 
 /// Axum middleware: structured INFO log for every non-probe request, plus a
-/// best-effort `api_request_log` row for every `/v1/*` call (2xx/4xx/5xx
-/// alike). Never blocks or fails the request it describes — the DB write
-/// goes through the bounded background queue, which drops silently on
+/// best-effort `api_request_log` row for every API call not excluded by
+/// [`is_excluded_from_api_request_log`] (2xx/4xx/5xx alike, authenticated or
+/// not). Never blocks or fails the request it describes — the DB write goes
+/// through the bounded background queue, which drops silently on
 /// backpressure or DB errors.
 pub async fn request_visibility(
     State(state): State<Arc<AppState>>,
@@ -126,11 +161,12 @@ pub async fn request_visibility(
 }
 
 /// Decide whether a request gets an `api_request_log` row, and build it.
-/// `None` for anything outside `/v1/*` — every other route (public catalog,
-/// `/contracts` CRUD, `/metrics`, health probes, …) is out of scope for this
-/// table. Pulled out of [`request_visibility`] so the "which calls get
-/// persisted, with which fields" decision is unit-testable without a router,
-/// a database, or the write queue.
+/// `None` only for health/readiness/metrics probes and static assets (see
+/// [`is_excluded_from_api_request_log`]) — every other API route, `/v1/*` or
+/// not, authenticated or not, is in scope for this table. Pulled out of
+/// [`request_visibility`] so the "which calls get persisted, with which
+/// fields" decision is unit-testable without a router, a database, or the
+/// write queue.
 fn api_request_log_row_for(
     path: &str,
     method: &str,
@@ -139,7 +175,7 @@ fn api_request_log_row_for(
     org_id: Option<Uuid>,
     key_prefix: Option<String>,
 ) -> Option<ApiRequestLogInsert> {
-    if !path.starts_with("/v1/") {
+    if is_excluded_from_api_request_log(path) {
         return None;
     }
     Some(ApiRequestLogInsert {
@@ -201,36 +237,75 @@ mod tests {
     }
 
     #[test]
-    fn v1_paths_get_a_row_across_2xx_4xx_and_5xx() {
+    fn v1_and_non_v1_api_paths_get_a_row_across_2xx_4xx_and_5xx() {
         let org = Uuid::new_v4();
-        for status in [200u16, 404, 401, 500] {
-            let row = api_request_log_row_for(
-                "/v1/ingest/00000000-0000-0000-0000-000000000000",
-                "POST",
-                status,
-                12,
-                Some(org),
-                Some("cg_live_b6f5".to_string()),
-            )
-            .unwrap_or_else(|| panic!("status {status} must still be logged"));
-            assert_eq!(row.status, status as i32);
-            assert_eq!(row.org_id, Some(org));
-            assert_eq!(row.key_prefix.as_deref(), Some("cg_live_b6f5"));
+        for path in [
+            "/v1/ingest/00000000-0000-0000-0000-000000000000",
+            "/contracts",
+            "/quarantine",
+            "/public-contracts",
+        ] {
+            for status in [200u16, 404, 401, 500] {
+                let row = api_request_log_row_for(
+                    path,
+                    "POST",
+                    status,
+                    12,
+                    Some(org),
+                    Some("cg_live_b6f5".to_string()),
+                )
+                .unwrap_or_else(|| panic!("{path} status {status} must still be logged"));
+                assert_eq!(row.status, status as i32);
+                assert_eq!(row.org_id, Some(org));
+                assert_eq!(row.key_prefix.as_deref(), Some("cg_live_b6f5"));
+            }
         }
     }
 
     #[test]
-    fn non_v1_paths_never_get_a_row() {
+    fn unauthenticated_api_calls_still_get_a_row_with_no_org_or_prefix() {
+        let row = api_request_log_row_for("/contracts", "GET", 200, 5, None, None)
+            .expect("unauthenticated API calls are still logged");
+        assert_eq!(row.org_id, None);
+        assert_eq!(row.key_prefix, None);
+    }
+
+    #[test]
+    fn probes_and_static_assets_never_get_a_row() {
         for path in [
-            "/contracts",
-            "/metrics",
-            "/health",
             "/ready",
-            "/public-contracts",
+            "/health",
+            "/metrics",
+            "/ready/",
+            "/health/live",
+            "/metrics/custom",
+            "/favicon.ico",
+            "/robots.txt",
+            "/assets/app.bundle.js",
+            "/static/logo.png",
+            "/dashboard/main.css",
+            "/foo.woff2",
         ] {
             assert!(
                 api_request_log_row_for(path, "GET", 200, 1, None, None).is_none(),
                 "{path} must not enqueue an api_request_log row"
+            );
+        }
+    }
+
+    #[test]
+    fn exclusion_check_does_not_false_positive_on_api_routes() {
+        for path in [
+            "/contracts",
+            "/quarantine",
+            "/v1/ingest/00000000-0000-0000-0000-000000000000",
+            "/readyz",
+            "/healthcheck",
+            "/metrics-dashboard",
+        ] {
+            assert!(
+                !is_excluded_from_api_request_log(path),
+                "{path} must still be in scope for api_request_log"
             );
         }
     }

@@ -2696,9 +2696,11 @@ fn build_router(state: Arc<AppState>) -> Router {
         .layer(middleware::from_fn(observability::track_requests))
         // Request visibility (RFC: v1 request visibility): structured INFO
         // log per non-/ready request, plus a fire-and-forget api_request_log
-        // row per /v1/* call. Needs `State` to reach the write queue, so it
-        // is layered with its own `from_fn_with_state` rather than folded
-        // into `track_requests`.
+        // row per API call (every endpoint except health/readiness/metrics
+        // probes and static assets — see
+        // request_log::is_excluded_from_api_request_log). Needs `State` to
+        // reach the write queue, so it is layered with its own
+        // `from_fn_with_state` rather than folded into `track_requests`.
         .layer(middleware::from_fn_with_state(
             state.clone(),
             request_log::request_visibility,

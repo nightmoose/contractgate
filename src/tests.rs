@@ -4070,7 +4070,8 @@ mod request_visibility_tests {
     use std::sync::{Arc, Mutex};
 
     use super::super::{require_api_key, v1_contract_version_handler, AppState};
-    use crate::request_log::request_visibility;
+    use crate::request_log::{record_resolved_org, request_visibility};
+    use uuid::Uuid;
 
     /// Captures every formatted log line written while this is the active
     /// subscriber, so tests can assert on the structured fields `tracing`
@@ -4133,6 +4134,49 @@ mod request_visibility_tests {
         let app = Router::new()
             .merge(public)
             .merge(v1)
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                request_visibility,
+            ))
+            .with_state(state);
+
+        TestServer::new(app)
+    }
+
+    async fn ok_handler() -> StatusCode {
+        StatusCode::OK
+    }
+
+    /// Same shape as [`make_server`], but the authenticated routes (one
+    /// `/v1/*`, one not) use a stand-in for `require_api_key`'s success path
+    /// instead of the real thing — it resolves `org_id` unconditionally and
+    /// calls through, with no database involved. This lets tests assert on
+    /// the "authenticated" `org_id`/`key_prefix` wiring reaching
+    /// [`request_visibility`] the same way on both kinds of route, without a
+    /// live Postgres to drive `require_api_key` to a real 2xx.
+    fn make_server_with_fake_auth(state: Arc<AppState>, org_id: Uuid) -> TestServer {
+        let authed_v1 = Router::new()
+            .route("/v1/fake-authed", get(ok_handler))
+            .layer(middleware::from_fn(
+                move |req: axum::extract::Request, next: middleware::Next| {
+                    record_resolved_org(&req, org_id);
+                    next.run(req)
+                },
+            ));
+
+        let authed_non_v1 =
+            Router::new()
+                .route("/contracts", get(ok_handler))
+                .layer(middleware::from_fn(
+                    move |req: axum::extract::Request, next: middleware::Next| {
+                        record_resolved_org(&req, org_id);
+                        next.run(req)
+                    },
+                ));
+
+        let app = Router::new()
+            .merge(authed_v1)
+            .merge(authed_non_v1)
             .layer(middleware::from_fn_with_state(
                 state.clone(),
                 request_visibility,
@@ -4259,9 +4303,14 @@ mod request_visibility_tests {
         );
     }
 
-    /// (c) Non-`/v1/*` calls never touch the write queue at all.
+    /// (c) A non-`/v1/*`, unauthenticated, non-excluded API call now
+    /// enqueues a row too (with no `org_id`/`key_prefix`) — this is the bug
+    /// this fix closes: previously only `/v1/*` calls ever reached
+    /// `api_request_log`, so authenticated calls to routes like
+    /// `/quarantine` and unauthenticated calls to routes like
+    /// `/openapi.json` were both invisible to the table.
     #[tokio::test]
-    async fn non_v1_calls_never_enqueue() {
+    async fn non_v1_unauthenticated_calls_now_enqueue_too() {
         let state = Arc::new(AppState::new(dead_pool(), false, None, None));
         let server = make_server(state.clone());
 
@@ -4274,8 +4323,83 @@ mod request_visibility_tests {
         assert_eq!(resp.status_code(), StatusCode::OK);
         assert_eq!(
             state.write_queue.submitted_count(),
+            1,
+            "a non-/v1/* API call must enqueue an api_request_log row too"
+        );
+    }
+
+    /// (d) Authenticated calls enqueue a row with `org_id` and `key_prefix`
+    /// populated on *both* a `/v1/*` route and a non-`/v1/*` route — the
+    /// wiring from the auth middleware's resolved org through to
+    /// `api_request_log` does not care which kind of route it is.
+    #[tokio::test]
+    async fn authenticated_calls_enqueue_rows_with_org_and_key_prefix_on_v1_and_non_v1_routes() {
+        let state = Arc::new(AppState::new(dead_pool(), false, None, None));
+        let org = Uuid::new_v4();
+        let server = make_server_with_fake_auth(state.clone(), org);
+        let fake_key = "cg_live_b6f5d3a9c1e2f0001122334455";
+
+        let (buf, _guard) = capturing_subscriber();
+
+        let v1_resp = server
+            .get("/v1/fake-authed")
+            .add_header("x-api-key", fake_key)
+            .await;
+        assert_eq!(v1_resp.status_code(), StatusCode::OK);
+
+        let non_v1_resp = server
+            .get("/contracts")
+            .add_header("x-api-key", fake_key)
+            .await;
+        assert_eq!(non_v1_resp.status_code(), StatusCode::OK);
+
+        assert_eq!(
+            state.write_queue.submitted_count(),
+            2,
+            "both the /v1/* and the non-/v1/* authenticated call must enqueue a row"
+        );
+
+        let logs = buf.text();
+        assert_eq!(
+            logs.matches(&format!("org_id={org}")).count(),
+            2,
+            "both calls should log the resolved org: {logs}"
+        );
+        assert_eq!(
+            logs.matches("key_prefix=cg_live_b6f5").count(),
+            2,
+            "both calls should log the key prefix: {logs}"
+        );
+    }
+
+    /// (e) Health/readiness/metrics probes and static assets never enqueue
+    /// a row, even though (unlike `/ready`/`/health`) `/metrics` and static
+    /// assets still get routed through the full `request_visibility` logic
+    /// rather than being skipped outright.
+    #[tokio::test]
+    async fn probes_metrics_and_static_assets_never_enqueue() {
+        let state = Arc::new(AppState::new(dead_pool(), false, None, None));
+        let server = make_server(state.clone());
+
+        // See `capturing_subscriber`'s doc comment.
+        let (_buf, _guard) = capturing_subscriber();
+
+        for path in [
+            "/health",
+            "/metrics",
+            "/metrics/custom",
+            "/favicon.ico",
+            "/robots.txt",
+            "/assets/app.bundle.js",
+            "/static/logo.png",
+        ] {
+            server.get(path).await;
+        }
+
+        assert_eq!(
+            state.write_queue.submitted_count(),
             0,
-            "a non-/v1/* call must not enqueue an api_request_log row"
+            "health/readiness/metrics probes and static assets must never enqueue a row"
         );
     }
 }
