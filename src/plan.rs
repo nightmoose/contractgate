@@ -7,10 +7,14 @@
 /// Unknown plan strings fall back to the DataContractGate Free limit.
 ///
 /// One plan ladder for both products (decided 2026-10-12): `free` /
-/// `aisg_free` is Free, `growth` / `aisg_pro` is Pro ($199/mo). The `aisg_*`
-/// values (migration 036) only record which product the account came from;
-/// limits are identical. One LLM output validated is one event.
+/// `aisg_free` is Free, `starter` / `aisg_starter` is Starter ($39/mo),
+/// `growth` / `aisg_pro` is Pro ($199/mo). The `aisg_*` values (migration 036)
+/// only record which product the account came from; limits are identical.
+/// One LLM output validated is one event.
 pub fn monthly_event_limit(plan: &str) -> Option<i64> {
+    if is_starter_plan(plan) {
+        return Some(STARTER_MONTHLY_EVENT_LIMIT);
+    }
     match plan {
         "free" | "aisg_free" => Some(100_000),
         // `impact` is Pro plus downstream impact analysis, so it shares the
@@ -62,15 +66,39 @@ pub fn default_rate_limit_for(self_hosted: bool, plan: &str) -> (u32, u32) {
 /// Plans for which [`is_paid`] is true. Payload-storage upgrade copy is built
 /// from this list so it cannot name a different set than the gate.
 ///
-/// `growth` is DataContractGate Pro, `impact` is Pro + Impact, `aisg_pro` is
-/// AISchemaGate Pro, and `enterprise` is shared. `free` and `aisg_free` are
-/// absent on purpose. Impact analysis itself is a separate check.
-pub const PAID_PLANS: &[&str] = &["growth", "impact", "aisg_pro", "enterprise"];
+/// `starter` / `aisg_starter` is Starter, `growth` is DataContractGate Pro,
+/// `impact` is Pro + Impact, `aisg_pro` is AISchemaGate Pro, and `enterprise`
+/// is shared. `free` and `aisg_free` are absent on purpose. Impact analysis
+/// itself is a separate check.
+pub const PAID_PLANS: &[&str] = &[
+    "starter",
+    "aisg_starter",
+    "growth",
+    "impact",
+    "aisg_pro",
+    "enterprise",
+];
+
+/// Stored `orgs.plan` values for Starter. `aisg_starter` preserves the
+/// AISchemaGate product line on cancel (same pattern as `aisg_pro`).
+pub const STARTER_PLAN: &str = "starter";
+pub const AISG_STARTER_PLAN: &str = "aisg_starter";
+
+/// Hosted Starter monthly validation cap.
+pub const STARTER_MONTHLY_EVENT_LIMIT: i64 = 2_500_000;
+
+/// Hosted Starter cap on non-deleted contracts per org.
+pub const STARTER_CONTRACT_LIMIT: i64 = 25;
+
+/// `true` for Starter stored names, matching case-insensitively.
+pub fn is_starter_plan(plan: &str) -> bool {
+    plan.eq_ignore_ascii_case(STARTER_PLAN) || plan.eq_ignore_ascii_case(AISG_STARTER_PLAN)
+}
 
 /// Whether a plan is a paid plan. Paid plans unlock payload storage (RFC-086)
 /// and the org settings that depend on it.
 pub fn is_paid(plan: &str) -> bool {
-    PAID_PLANS.contains(&plan)
+    PAID_PLANS.contains(&plan) || is_starter_plan(plan)
 }
 
 /// Hosted Free cap on non-deleted contracts per org.
@@ -235,6 +263,13 @@ pub fn free_resource_limit(
         return None;
     }
     let plan = plan?;
+    if is_starter_plan(plan) {
+        return match resource {
+            PlanLimitResource::Contracts => Some(STARTER_CONTRACT_LIMIT),
+            // Versions follow Pro: uncapped (fair use).
+            PlanLimitResource::Versions => None,
+        };
+    }
     // Paid plans, and any plan in IMPACT_ANALYSIS_PLANS (the Impact tier),
     // are not on the Free contract/version cap.
     if is_paid(plan) || IMPACT_ANALYSIS_PLANS.contains(&plan) {
@@ -243,9 +278,20 @@ pub fn free_resource_limit(
     Some(resource.limit())
 }
 
-/// Upgrade sentence for a Free cap. The URL is [`PLAN_LIMIT_UPGRADE_URL`].
+/// Upgrade sentence for a contract/version cap. The URL is [`PLAN_LIMIT_UPGRADE_URL`].
+/// Runtime 402s use [`plan_limit_message_for`] with the cap that blocked the
+/// create. This wrapper is the Free default and is asserted in unit tests.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn plan_limit_message(resource: PlanLimitResource) -> String {
+    plan_limit_message_for(resource, resource.limit())
+}
+
+/// Same as [`plan_limit_message`], using the cap that blocked the create.
+pub fn plan_limit_message_for(resource: PlanLimitResource, limit: i64) -> String {
     match resource {
+        PlanLimitResource::Contracts if limit == STARTER_CONTRACT_LIMIT => format!(
+            "The Starter plan allows {STARTER_CONTRACT_LIMIT} contracts. Upgrade at {PLAN_LIMIT_UPGRADE_URL}"
+        ),
         PlanLimitResource::Contracts => format!(
             "The Free plan allows {FREE_CONTRACT_LIMIT} contracts. Upgrade at {PLAN_LIMIT_UPGRADE_URL}"
         ),
@@ -323,9 +369,13 @@ pub fn fivetran_connect_upgrade_message() -> String {
 /// Audit, quarantine, and passed-event cursor retention, in days.
 ///
 /// Matches `log_retention_days` in migration 037, with `impact` added by
-/// migration 054. `growth`, `aisg_pro`, and `impact` are 90 days.
-/// `enterprise` is 365. Every other plan, including `free` and `aisg_free`, is 7.
+/// migration 054 and Starter by migration 061. `starter`, `aisg_starter`,
+/// `growth`, `aisg_pro`, and `impact` are 90 days. `enterprise` is 365.
+/// Every other plan, including `free` and `aisg_free`, is 7.
 pub fn log_retention_days(plan: &str) -> i32 {
+    if is_starter_plan(plan) {
+        return 90;
+    }
     match plan {
         "growth" | "aisg_pro" | IMPACT_PLAN => 90,
         "enterprise" => 365,
@@ -584,6 +634,8 @@ mod tests {
         assert!(check_streaming_plan(Some("enterprise")).is_ok());
         for p in [
             Some("free"),
+            Some("starter"),
+            Some("aisg_starter"),
             Some("growth"),
             Some("aisg_free"),
             Some("aisg_pro"),
@@ -620,7 +672,13 @@ mod tests {
         }
         // Paid + org switch on reports the per-contract override.
         // Paid + org switch off (column default) reports false — ingest redacts.
-        for plan in ["growth", "aisg_pro", "enterprise"] {
+        for plan in [
+            "starter",
+            "aisg_starter",
+            "growth",
+            "aisg_pro",
+            "enterprise",
+        ] {
             assert!(
                 effective_store_event_payloads(Some(plan), true, true),
                 "{plan} paid+on"
@@ -655,6 +713,8 @@ mod tests {
         assert!(!payloads_stored("free", true, true));
         assert!(!payloads_stored("bogus", true, true));
         // Paid stores only when both switches are on.
+        assert!(payloads_stored("starter", true, true));
+        assert!(payloads_stored("aisg_starter", true, true));
         assert!(payloads_stored("growth", true, true));
         assert!(payloads_stored("enterprise", true, true));
         assert!(!payloads_stored("growth", false, true)); // org master off
@@ -671,6 +731,9 @@ mod tests {
         for free in ["free", "aisg_free"] {
             assert_eq!(monthly_event_limit(free), Some(100_000));
         }
+        for starter in ["starter", "aisg_starter", "Starter", "AISG_STARTER"] {
+            assert_eq!(monthly_event_limit(starter), Some(2_500_000));
+        }
         for pro in ["growth", "aisg_pro"] {
             assert_eq!(monthly_event_limit(pro), Some(25_000_000));
         }
@@ -683,6 +746,8 @@ mod tests {
     fn rate_limit_defaults_per_plan() {
         assert_eq!(default_rate_limit("free"), (10, 20));
         assert_eq!(default_rate_limit("aisg_free"), (10, 20));
+        assert_eq!(default_rate_limit("starter"), (100, 200));
+        assert_eq!(default_rate_limit("aisg_starter"), (100, 200));
         assert_eq!(default_rate_limit("growth"), (100, 200));
         assert_eq!(default_rate_limit("aisg_pro"), (100, 200));
         assert_eq!(default_rate_limit("enterprise"), (100, 200));
@@ -790,6 +855,17 @@ mod tests {
             for plan in ["growth", "aisg_pro", "enterprise", IMPACT_PLAN] {
                 assert_eq!(free_resource_limit(false, Some(plan), resource), None);
             }
+            for plan in ["starter", "aisg_starter", "Starter"] {
+                let expected = match resource {
+                    PlanLimitResource::Contracts => Some(STARTER_CONTRACT_LIMIT),
+                    PlanLimitResource::Versions => None,
+                };
+                assert_eq!(
+                    free_resource_limit(false, Some(plan), resource),
+                    expected,
+                    "{plan} {resource:?}"
+                );
+            }
             assert_eq!(free_resource_limit(false, None, resource), None);
         }
         let msg = plan_limit_message(PlanLimitResource::Contracts);
@@ -803,6 +879,9 @@ mod tests {
     fn log_retention_matches_migration_037() {
         assert_eq!(log_retention_days("free"), 7);
         assert_eq!(log_retention_days("aisg_free"), 7);
+        assert_eq!(log_retention_days("starter"), 90);
+        assert_eq!(log_retention_days("aisg_starter"), 90);
+        assert_eq!(log_retention_days("Starter"), 90);
         assert_eq!(log_retention_days("growth"), 90);
         assert_eq!(log_retention_days("aisg_pro"), 90);
         assert_eq!(log_retention_days(IMPACT_PLAN), 90);
@@ -823,7 +902,13 @@ mod tests {
             assert_eq!(quarantine_row_cap_for(true, free), None);
             assert_eq!(per_contract_quarantine_cap_for(true, free), None);
         }
-        for paid in ["growth", "aisg_pro", "enterprise"] {
+        for paid in [
+            "starter",
+            "aisg_starter",
+            "growth",
+            "aisg_pro",
+            "enterprise",
+        ] {
             assert_eq!(quarantine_row_cap(paid), None, "{paid}");
             assert_eq!(per_contract_quarantine_cap(paid), None, "{paid}");
             assert!(bulk_replay_allowed(false, paid), "{paid}");
@@ -938,7 +1023,15 @@ mod tests {
             Some(IMPACT_EDGE_LIMIT)
         );
 
-        for plan in ["free", "aisg_free", "growth", "aisg_pro", "bogus"] {
+        for plan in [
+            "free",
+            "aisg_free",
+            "starter",
+            "aisg_starter",
+            "growth",
+            "aisg_pro",
+            "bogus",
+        ] {
             assert!(!impact_analysis_allowed(false, plan), "{plan}");
             let err = require_impact_analysis(false, plan).expect_err(plan);
             let response = err.into_response();
@@ -970,7 +1063,14 @@ mod tests {
     fn contract_search_plan_gate_matches_paid_plans() {
         use axum::response::IntoResponse;
         assert!(contract_search_allowed(true, "free"));
-        for plan in ["growth", "impact", "aisg_pro", "enterprise"] {
+        for plan in [
+            "starter",
+            "aisg_starter",
+            "growth",
+            "impact",
+            "aisg_pro",
+            "enterprise",
+        ] {
             assert!(contract_search_allowed(false, plan), "{plan}");
             assert!(require_contract_search(false, plan).is_ok(), "{plan}");
         }
@@ -992,6 +1092,50 @@ mod tests {
             assert_eq!(value["code"], "plan_limit", "{plan}");
             assert_eq!(value["resource"], "contract_search", "{plan}");
         }
+    }
+
+    #[test]
+    fn starter_sits_between_free_and_pro() {
+        for plan in ["starter", "aisg_starter"] {
+            assert!(is_paid(plan), "{plan}");
+            assert!(gate_paid(false, plan), "{plan}");
+            assert_eq!(monthly_event_limit(plan), Some(STARTER_MONTHLY_EVENT_LIMIT));
+            assert_eq!(log_retention_days(plan), 90);
+            assert_eq!(default_rate_limit(plan), (100, 200));
+            assert_eq!(
+                free_resource_limit(false, Some(plan), PlanLimitResource::Contracts),
+                Some(STARTER_CONTRACT_LIMIT)
+            );
+            assert_eq!(
+                free_resource_limit(false, Some(plan), PlanLimitResource::Versions),
+                None
+            );
+            assert!(payloads_stored(plan, true, true), "{plan}");
+            assert!(bulk_replay_allowed(false, plan), "{plan}");
+            assert!(!streaming_allowed(plan), "{plan}");
+            assert!(!impact_analysis_allowed(false, plan), "{plan}");
+            assert!(contract_search_allowed(false, plan), "{plan}");
+        }
+        let msg = plan_limit_message_for(PlanLimitResource::Contracts, STARTER_CONTRACT_LIMIT);
+        assert!(msg.contains("The Starter plan allows 25 contracts"));
+        assert!(msg.contains(PLAN_LIMIT_UPGRADE_URL));
+        assert!(is_starter_plan("Starter"));
+        assert!(is_starter_plan("AISG_STARTER"));
+        assert!(!is_starter_plan("growth"));
+    }
+
+    #[test]
+    fn migration_061_allows_starter_and_keeps_90_day_retention() {
+        let sql = include_str!("../supabase/migrations/061_starter_plan.sql");
+        assert!(sql.contains("'starter'"));
+        assert!(sql.contains("'aisg_starter'"));
+        assert!(sql.contains("orgs_plan_valid"));
+        assert!(sql.contains(
+            "when p_plan in ('starter', 'aisg_starter', 'growth', 'aisg_pro', 'impact') then 90"
+        ));
+        assert!(
+            sql.contains("'starter', 'aisg_starter', 'growth', 'aisg_pro', 'enterprise', 'impact'")
+        );
     }
 
     fn section<'a>(sql: &'a str, start: &str, end: &str) -> &'a str {

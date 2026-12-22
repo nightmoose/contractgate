@@ -20,14 +20,26 @@ import { DEMO_MODE, DEMO_ORG_UUID, DEMO_ORG_NAME } from "@/lib/demo";
  * `aisg_*` are AISchemaGate's plans (migration 036): same tenant and backend,
  * its own tiers. For feature gating they rank alongside free and growth.
  */
-export type PlanTier = "free" | "growth" | "enterprise" | "aisg_free" | "aisg_pro" | "impact";
+export type PlanTier =
+  | "free"
+  | "starter"
+  | "growth"
+  | "enterprise"
+  | "aisg_free"
+  | "aisg_starter"
+  | "aisg_pro"
+  | "impact";
 
 /** Ordered list used for tier comparisons — index = capability rank. */
-export const PLAN_ORDER: PlanTier[] = ["free", "growth", "impact", "enterprise"];
+export const PLAN_ORDER: PlanTier[] = ["free", "starter", "growth", "impact", "enterprise"];
 
 const PLAN_RANK: Record<PlanTier, number> = {
   free: 0,
   aisg_free: 0,
+  // Starter matches Pro dashboard gates (auto-repair, quarantine bodies,
+  // payload storage). Quotas differ in the gateway (2.5M events, 25 contracts).
+  starter: 1,
+  aisg_starter: 1,
   growth: 1,
   aisg_pro: 1,
   // Pro + Impact meets every Pro dashboard gate and adds impact analysis, so
@@ -45,7 +57,7 @@ export function planAtLeast(actual: PlanTier, required: PlanTier): boolean {
 
 /** True for AISchemaGate plans. */
 export function isAisgPlan(plan: PlanTier): boolean {
-  return plan === "aisg_free" || plan === "aisg_pro";
+  return plan === "aisg_free" || plan === "aisg_pro" || plan === "aisg_starter";
 }
 
 /** True for the two no-cost plans. */
@@ -57,7 +69,14 @@ export function isFreePlan(plan: PlanTier): boolean {
  * Plans for which `isPaidPlan` is true. `paidPlansPhrase` is built from this
  * same list (DataContractGate Pro, Pro + Impact, AISchemaGate Pro, Enterprise).
  */
-const PAID_PLANS: readonly PlanTier[] = ["growth", "impact", "aisg_pro", "enterprise"];
+const PAID_PLANS: readonly PlanTier[] = [
+  "starter",
+  "aisg_starter",
+  "growth",
+  "impact",
+  "aisg_pro",
+  "enterprise",
+];
 
 /** True for plans billed through Stripe or managed (enterprise). */
 export function isPaidPlan(plan: PlanTier): boolean {
@@ -68,17 +87,27 @@ export function isPaidPlan(plan: PlanTier): boolean {
 export function planDisplayName(plan: PlanTier): string {
   switch (plan) {
     case "free": return "Free";
+    case "starter": return "Starter";
     case "growth": return "Pro";
     case "enterprise": return "Enterprise";
     case "aisg_free": return "Free";
+    case "aisg_starter": return "AISchemaGate Starter";
     case "aisg_pro": return "AISchemaGate Pro";
     case "impact": return "Pro + Impact";
   }
 }
 
-/** Name of the self-serve paid plan a free org upgrades to (same for both products). */
-export function upgradePlanName(_plan: PlanTier): string {
-  return "Pro";
+/** Hosted contract cap, or null when the plan is not capped. */
+export function contractCap(plan: PlanTier): number | null {
+  if (isFreePlan(plan)) return 3;
+  if (plan === "starter" || plan === "aisg_starter") return 25;
+  return null;
+}
+
+/** Name of the next self-serve paid plan a capped org upgrades to. */
+export function upgradePlanName(plan: PlanTier): string {
+  if (plan === "starter" || plan === "aisg_starter") return "Pro";
+  return "Starter";
 }
 
 /** Display names of every plan `isPaidPlan` accepts, e.g. "Pro, AISchemaGate Pro, or Enterprise". */

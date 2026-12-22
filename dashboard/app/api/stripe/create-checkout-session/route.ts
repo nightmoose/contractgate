@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { createClient } from '@/lib/supabase/server';
-import { impactPriceAnnual, impactPriceMonthly, proPriceAnnual, proPriceMonthly } from '@/lib/stripe-prices';
+import {
+  impactPriceAnnual,
+  impactPriceMonthly,
+  proPriceAnnual,
+  proPriceMonthly,
+  starterPriceAnnual,
+  starterPriceMonthly,
+} from '@/lib/stripe-prices';
 import { checkoutPrice, isAisgPlan, isPaidStoredPlan } from '@/lib/billing-plan';
 
 export const dynamic = 'force-dynamic';
@@ -48,6 +55,26 @@ export async function POST(req: NextRequest) {
 
     const { priceId, annual, plan } = await req.json().catch(() => ({}));
 
+    // Starter is a self-serve plan for both products. The client never picks
+    // its price id; monthly vs annual comes from the billing toggle.
+    if (plan === 'starter') {
+      const starterPrice = checkoutPrice('starter', !!annual, {
+        starterMonthly: starterPriceMonthly(),
+        starterAnnual: starterPriceAnnual(),
+      });
+      if (!starterPrice) {
+        return NextResponse.json(
+          {
+            error: 'Self-serve checkout for Starter is not open yet. Email hello@datacontractgate.com.',
+            code: 'starter_price_unconfigured',
+          },
+          { status: 503 }
+        );
+      }
+      const product = isAisgPlan(org.plan) ? 'aischemagate' : 'datacontractgate';
+      return await startCheckout({ stripe, org, user, price: starterPrice, product, plan: 'starter' });
+    }
+
     // Pro + Impact (stored plan 'impact') is a DataContractGate plan with its
     // own Stripe prices. The client never picks its price id.
     if (plan === 'impact') {
@@ -80,7 +107,10 @@ export async function POST(req: NextRequest) {
     // metadata; the webhook uses it to set 'aisg_pro' vs 'growth'.
     const aisgPro = plan === 'aisg_pro' || org.plan === 'aisg_free';
     const product = aisgPro ? 'aischemagate' : 'datacontractgate';
-    // A caller-supplied price id may not buy Pro + Impact through the Pro path.
+    // A caller-supplied price id may not buy Starter or Pro + Impact through the Pro path.
+    if (priceId && [starterPriceMonthly(), starterPriceAnnual()].includes(priceId)) {
+      return NextResponse.json({ error: 'Use plan "starter" for Starter checkout' }, { status: 400 });
+    }
     if (priceId && [impactPriceMonthly(), impactPriceAnnual()].includes(priceId)) {
       return NextResponse.json({ error: 'Use plan "impact" for Pro + Impact checkout' }, { status: 400 });
     }
@@ -111,18 +141,24 @@ async function startCheckout({
   user: { email?: string | null };
   price: string;
   product: 'datacontractgate' | 'aischemagate';
-  plan: 'pro' | 'impact';
+  plan: 'starter' | 'pro' | 'impact';
 }) {
-  // Trial length for new Growth subscriptions started via in-app Checkout.
+  // Trial length for new Starter and Pro subscriptions started via in-app Checkout.
   // This is the code-controlled path (used when a logged-in user upgrades from /pricing).
   // Note: Direct Stripe Payment Links (if any still exist) have their own trial setting
   // configured in the Stripe dashboard and are not affected by this value.
   const TRIAL_PERIOD_DAYS = 30;
 
   const successUrl = `${process.env.NEXT_PUBLIC_APP_URL}/billing/success?session_id={CHECKOUT_SESSION_ID}`;
-  const cancelUrl = `${process.env.NEXT_PUBLIC_APP_URL}/pricing${
-    plan === 'impact' ? '?plan=impact' : product === 'aischemagate' ? '?product=aischemagate' : ''
-  }`;
+  const cancelQuery =
+    plan === 'impact'
+      ? '?plan=impact'
+      : product === 'aischemagate'
+        ? '?product=aischemagate'
+        : plan === 'starter'
+          ? '?plan=starter'
+          : '';
+  const cancelUrl = `${process.env.NEXT_PUBLIC_APP_URL}/pricing${cancelQuery}`;
 
   const session = await stripe.checkout.sessions.create({
     mode: 'subscription',
