@@ -783,7 +783,13 @@ mod tests {
     #[tokio::test]
     async fn cursor_older_than_retention_is_410() {
         let at = now();
-        for (plan_name, days) in [("growth", 90), ("aisg_pro", 90), ("enterprise", 365)] {
+        for (plan_name, days) in [
+            ("starter", 90),
+            ("aisg_starter", 90),
+            ("growth", 90),
+            ("aisg_pro", 90),
+            ("enterprise", 365),
+        ] {
             assert_eq!(plan::log_retention_days(plan_name), days);
             let stale_at = at - Duration::try_days(i64::from(days) + 1).expect("days");
             let stale = encode_cursor(stale_at, Uuid::from_u128(1));
@@ -823,6 +829,15 @@ mod tests {
             }
         }
         assert_eq!(
+            authorize_passed_export(true, Some(org), Some("starter"), true, true, false).unwrap(),
+            Some(90)
+        );
+        assert_eq!(
+            authorize_passed_export(true, Some(org), Some("aisg_starter"), true, true, false)
+                .unwrap(),
+            Some(90)
+        );
+        assert_eq!(
             authorize_passed_export(true, Some(org), Some("growth"), true, true, false).unwrap(),
             Some(90)
         );
@@ -858,7 +873,15 @@ mod tests {
         let contract = Uuid::new_v4();
         let caller = Uuid::new_v4();
         // Missing, another org, and soft-deleted all surface as not visible.
-        for plan_name in ["free", "aisg_free", "growth", "aisg_pro", "enterprise"] {
+        for plan_name in [
+            "free",
+            "aisg_free",
+            "starter",
+            "aisg_starter",
+            "growth",
+            "aisg_pro",
+            "enterprise",
+        ] {
             let deny =
                 authorize_passed_export(true, Some(caller), Some(plan_name), false, true, false)
                     .unwrap_err();

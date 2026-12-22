@@ -21,7 +21,7 @@
  */
 
 import Link from "next/link";
-import { useOrg, planAtLeast, isAisgPlan, planDisplayName, upgradePlanName, type PlanTier } from "@/lib/org";
+import { useOrg, planAtLeast, isAisgPlan, isFreePlan, planDisplayName, upgradePlanName, type PlanTier } from "@/lib/org";
 import { tierOpen } from "@/lib/paid-features";
 import { usePaidFeatures, useSelfHosted } from "@/lib/use-paid-features";
 import { PREVIEWS } from "@/lib/previews";
@@ -32,18 +32,22 @@ import { PREVIEWS } from "@/lib/previews";
 
 const TIER_LABEL: Record<PlanTier, string> = {
   free: "Cloud Free",
+  starter: "Starter",
   growth: "Pro",
   enterprise: "Enterprise",
   aisg_free: "Developer",
+  aisg_starter: "Starter",
   aisg_pro: "Pro",
   impact: "Pro + Impact",
 };
 
 const TIER_COLOR: Record<PlanTier, string> = {
   free: "text-slate-400",
+  starter: "text-green-400",
   growth: "text-green-400",
   enterprise: "text-indigo-400",
   aisg_free: "text-slate-400",
+  aisg_starter: "text-green-400",
   aisg_pro: "text-green-400",
   impact: "text-sky-400",
 };
@@ -194,7 +198,12 @@ export function FreeLimitBanner({ current, max, resource }: FreeLimitBannerProps
   const selfHosted = useSelfHosted();
 
   if (selfHosted !== false) return null;
-  if (!org || (org.plan !== "free" && org.plan !== "aisg_free") || current < max) return null;
+  const capped =
+    org &&
+    (isFreePlan(org.plan) || org.plan === "starter" || org.plan === "aisg_starter");
+  if (!org || !capped || current < max) return null;
+
+  const unlimited = !isFreePlan(org.plan);
 
   return (
     <div className="mb-4 flex items-center gap-3 bg-amber-900/20 border border-amber-700/40 rounded-xl px-4 py-3">
@@ -208,7 +217,7 @@ export function FreeLimitBanner({ current, max, resource }: FreeLimitBannerProps
         <Link href="/pricing" className="underline hover:text-amber-200 transition-colors">
           Upgrade to {upgradePlanName(org.plan)}
         </Link>{" "}
-        for unlimited {resource} (fair use).
+        {unlimited ? `for unlimited ${resource} (fair use).` : `for a higher ${resource} limit.`}
       </p>
     </div>
   );

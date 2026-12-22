@@ -5234,7 +5234,15 @@ mod streaming_gate {
         let pool = sqlx::PgPool::connect(&db_url).await.unwrap();
         let state = Arc::new(AppState::new(pool.clone(), false, None, None));
 
-        for plan in ["free", "growth", "aisg_free", "aisg_pro", "enterprise"] {
+        for plan in [
+            "free",
+            "starter",
+            "aisg_starter",
+            "growth",
+            "aisg_free",
+            "aisg_pro",
+            "enterprise",
+        ] {
             let org = Uuid::new_v4();
             sqlx::query("INSERT INTO orgs (id, name, slug, plan) VALUES ($1, $2, $3, $4)")
                 .bind(org)
@@ -6753,7 +6761,13 @@ metrics: []
 
         // Paid + org switch still off (default) must not claim storage.
         // Ingest redacts in this state; the list used to report true.
-        for plan in ["growth", "aisg_pro", "enterprise"] {
+        for plan in [
+            "starter",
+            "aisg_starter",
+            "growth",
+            "aisg_pro",
+            "enterprise",
+        ] {
             sqlx::query("UPDATE orgs SET plan = $2, store_event_payloads = false WHERE id = $1")
                 .bind(org)
                 .bind(plan)
@@ -6767,7 +6781,13 @@ metrics: []
         }
 
         // Paid + org switch on reports the stored per-contract override (true).
-        for plan in ["growth", "aisg_pro", "enterprise"] {
+        for plan in [
+            "starter",
+            "aisg_starter",
+            "growth",
+            "aisg_pro",
+            "enterprise",
+        ] {
             sqlx::query("UPDATE orgs SET plan = $2, store_event_payloads = true WHERE id = $1")
                 .bind(org)
                 .bind(plan)
@@ -6863,7 +6883,13 @@ metrics: []
             !fetched(&http, cid).await,
             "aisg_free must report store_event_payloads false"
         );
-        for plan in ["growth", "aisg_pro", "enterprise"] {
+        for plan in [
+            "starter",
+            "aisg_starter",
+            "growth",
+            "aisg_pro",
+            "enterprise",
+        ] {
             sqlx::query("UPDATE orgs SET plan = $2, store_event_payloads = false WHERE id = $1")
                 .bind(org)
                 .bind(plan)
@@ -6875,7 +6901,13 @@ metrics: []
                 "{plan} with the org switch off must report false"
             );
         }
-        for plan in ["growth", "aisg_pro", "enterprise"] {
+        for plan in [
+            "starter",
+            "aisg_starter",
+            "growth",
+            "aisg_pro",
+            "enterprise",
+        ] {
             sqlx::query("UPDATE orgs SET plan = $2, store_event_payloads = true WHERE id = $1")
                 .bind(org)
                 .bind(plan)

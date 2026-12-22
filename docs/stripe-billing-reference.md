@@ -8,8 +8,9 @@ paid `plan` directly.
 
 | Plan        | Source                                      | `plan` value |
 |-------------|---------------------------------------------|--------------|
-| Free        | Default for every org                       | `free`       |
-| Growth      | Self-serve via in-app Stripe Checkout       | `growth`     |
+| Free        | Default for every org                       | `free` / `aisg_free` |
+| Starter     | Self-serve via in-app Stripe Checkout (`plan: "starter"`) | `starter` / `aisg_starter` |
+| Growth / Pro | Self-serve via in-app Stripe Checkout     | `growth` / `aisg_pro` |
 | Pro + Impact | Self-serve via in-app Stripe Checkout (`plan: "impact"`) | `impact` |
 | Enterprise  | Sales-managed, set manually                 | `enterprise` |
 
@@ -37,16 +38,22 @@ Body (optional):
 { "annual": false, "priceId": "price_..." }
 ```
 
-- `annual` selects `STRIPE_PRICE_GROWTH_ANNUAL` vs `STRIPE_PRICE_GROWTH_MONTHLY`.
-- `priceId` overrides the env price (rarely needed).
+- `annual` selects the annual vs monthly price for the chosen plan.
+- `priceId` overrides the env price on the Pro path only (rarely needed).
+- `plan: "starter"` buys Starter with `STRIPE_PRICE_STARTER_MONTHLY` or
+  `STRIPE_PRICE_STARTER_ANNUAL`. The client cannot pass a price id for it.
+  When the selected period's Starter price is unset the route returns 503
+  `{ "code": "starter_price_unconfigured" }`; the pricing card shows "Talk to us".
 - `plan: "impact"` buys Pro + Impact with `STRIPE_PRICE_IMPACT_MONTHLY` or
   `STRIPE_PRICE_IMPACT_ANNUAL`. The client cannot pass a price id for it, and a
   Pro-path `priceId` that equals an Impact price is rejected (400). When the
   selected period's Impact price is unset the route returns 503
   `{ "code": "impact_price_unconfigured" }`; the pricing card shows "Talk to us"
   in that state instead of calling the route. AISchemaGate orgs get 400.
-- Rejects with 400 if the org is already on `growth`/`aisg_pro`/`impact`/`enterprise`
-  (Pro to Pro + Impact is a manual subscription change for now).
+- Rejects with 400 if the org is already on a paid stored plan
+  (`starter`/`aisg_starter`/`growth`/`aisg_pro`/`impact`/`enterprise`).
+  Plan switches after Starter (Starter to Pro, Pro to Pro + Impact) are a
+  manual subscription change for now.
 - Sets a 30-day trial and stamps `metadata.orgId` on both session and subscription.
 
 Returns `{ "url": "<checkout-url>" }`.
@@ -107,6 +114,8 @@ Set in the dashboard deployment (see `dashboard/.env.example`). Use the
 |--------------------------------|---------|
 | `STRIPE_SECRET_KEY`            | Server secret key (`sk_live_…` / `sk_test_…`). |
 | `STRIPE_WEBHOOK_SECRET`        | Signing secret (`whsec_…`) for the webhook endpoint. |
+| `STRIPE_PRICE_STARTER_MONTHLY` | Price id (`price_…`) for monthly Starter ($39/mo). Optional: unset means the card shows "Talk to us". |
+| `STRIPE_PRICE_STARTER_ANNUAL`  | Price id (`price_…`) for annual Starter ($384/yr). Optional, same fallback. |
 | `STRIPE_PRICE_GROWTH_MONTHLY`  | Price id (`price_…`) for monthly Growth. |
 | `STRIPE_PRICE_GROWTH_ANNUAL`   | Price id (`price_…`) for annual Growth. |
 | `STRIPE_PRICE_IMPACT_MONTHLY`  | Price id for monthly Pro + Impact ($499/mo). Optional: unset means the card shows "Talk to us". |
