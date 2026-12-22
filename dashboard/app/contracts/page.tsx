@@ -24,7 +24,7 @@ import useSWR, { mutate } from "swr";
 import AuthGate from "@/components/AuthGate";
 import MyPublications from "@/components/contracts/MyPublications";
 import PlanGate, { FreeLimitBanner } from "@/components/PlanGate";
-import { useOrg, planAtLeast } from "@/lib/org";
+import { useOrg, planAtLeast, isFreePlan, contractCap } from "@/lib/org";
 import { tierOpen } from "@/lib/paid-features";
 import { usePaidFeatures, useSelfHosted } from "@/lib/use-paid-features";
 import { useBrand } from "@/components/BrandProvider";
@@ -547,7 +547,7 @@ function EditContractModal({
         )}
 
         {/* RFC-045: version limit banner — free plan, ≥3 versions */}
-        {!loading && versions.length >= 3 && (
+        {!loading && modalOrg && isFreePlan(modalOrg.plan) && versions.length >= 3 && (
           <div className="px-6 pt-2">
             <FreeLimitBanner current={versions.length} max={3} resource="versions" />
           </div>
@@ -2180,9 +2180,13 @@ function ContractsContent() {
         </div>
       )}
 
-      {/* RFC-045: Free-tier contract limit banner */}
-      {tab === "list" && contracts && (
-        <FreeLimitBanner current={contracts.length} max={3} resource="contracts" />
+      {/* RFC-045: contract limit banner — Free (3) and Starter (25) */}
+      {tab === "list" && contracts && org && contractCap(org.plan) != null && (
+        <FreeLimitBanner
+          current={contracts.length}
+          max={contractCap(org.plan)!}
+          resource="contracts"
+        />
       )}
 
       {tab === "list" && (

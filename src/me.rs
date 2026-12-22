@@ -38,6 +38,8 @@ pub fn plan_display(plan: &str) -> &'static str {
     match plan {
         "free" => "Free",
         "aisg_free" => "AISchemaGate Developer",
+        "starter" => "Starter",
+        "aisg_starter" => "AISchemaGate Starter",
         "growth" | "pro" => "Pro",
         "aisg_pro" => "AISchemaGate Pro",
         "impact" => crate::plan::IMPACT_PLAN_NAME,
@@ -121,6 +123,22 @@ mod tests {
         let me = build(&key(Uuid::new_v4()), "acme".into(), "impact".into(), false);
         assert_eq!(me.plan_display, "Pro + Impact");
         assert!(me.paid_features);
+    }
+
+    #[test]
+    fn starter_plan_has_a_display_name_and_caps() {
+        let me = build(&key(Uuid::new_v4()), "acme".into(), "starter".into(), false);
+        assert_eq!(me.plan_display, "Starter");
+        assert!(me.paid_features);
+        assert_eq!(me.monthly_event_limit, Some(2_500_000));
+        let aisg = build(
+            &key(Uuid::new_v4()),
+            "acme".into(),
+            "aisg_starter".into(),
+            false,
+        );
+        assert_eq!(aisg.plan_display, "AISchemaGate Starter");
+        assert_eq!(aisg.monthly_event_limit, Some(2_500_000));
     }
 
     #[test]

@@ -151,21 +151,21 @@ impl ContractSummaryRow {
 // operate only on identity rows.
 // ---------------------------------------------------------------------------
 
-fn quota_error(resource: crate::plan::PlanLimitResource, current: i64) -> AppError {
+fn quota_error(resource: crate::plan::PlanLimitResource, limit: i64, current: i64) -> AppError {
     AppError::PlanResourceLimit {
         resource: resource.as_str(),
-        limit: resource.limit(),
+        limit,
         current,
-        message: crate::plan::plan_limit_message(resource),
+        message: crate::plan::plan_limit_message_for(resource, limit),
     }
 }
 
-/// Lock the org and report the hosted Free contract count and cap.
+/// Lock the org and report the hosted contract count and cap.
 ///
-/// `Ok(None)` when this create is not capped: no org, self-host, or a paid
-/// plan. `Ok(Some((count, limit)))` when hosted Free applies. The org row
-/// stays locked until the caller's transaction commits. Soft-deleted rows
-/// do not count.
+/// `Ok(None)` when this create is not capped: no org, self-host, Pro, or
+/// Enterprise. `Ok(Some((count, limit)))` when hosted Free (3) or Starter
+/// (25) applies. The org row stays locked until the caller's transaction
+/// commits. Soft-deleted rows do not count.
 pub(crate) async fn contract_quota_snapshot(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     org_id: Option<Uuid>,
@@ -213,6 +213,7 @@ pub(crate) async fn enforce_contract_quota(
     if count >= limit {
         return Err(quota_error(
             crate::plan::PlanLimitResource::Contracts,
+            limit,
             count,
         ));
     }
@@ -272,7 +273,11 @@ async fn enforce_version_quota(
             .await
             .db_op("plan_limit:count_versions")?;
     if count >= limit {
-        return Err(quota_error(crate::plan::PlanLimitResource::Versions, count));
+        return Err(quota_error(
+            crate::plan::PlanLimitResource::Versions,
+            limit,
+            count,
+        ));
     }
     Ok(())
 }

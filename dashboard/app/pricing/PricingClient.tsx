@@ -8,6 +8,7 @@ import { useSelfHosted } from "@/lib/use-paid-features";
 import { useBrand } from "@/components/BrandProvider";
 import AisgPricing from "./AisgPricing";
 import { HelpTarget } from "@/components/help/HelpTarget";
+import type { PeriodCheckout } from "@/lib/stripe-prices";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -17,24 +18,24 @@ interface Feature {
   label: string;
   selfHosted: string | boolean;
   free: string | boolean;
+  /** Starter. Omitted rows inherit the Pro value (paid self-serve features). */
+  starter?: string | boolean;
   growth: string | boolean;
   /** Pro + Impact. Omitted rows inherit the Pro value (it is a superset of Pro). */
   impact?: string | boolean;
   enterprise: string | boolean;
 }
 
-type TierKey = "selfHosted" | "free" | "growth" | "impact" | "enterprise";
+type TierKey = "selfHosted" | "free" | "starter" | "growth" | "impact" | "enterprise";
 
 function featureValue(f: Feature, key: TierKey): string | boolean {
   if (key === "impact") return f.impact ?? f.growth;
+  if (key === "starter") return f.starter ?? f.growth;
   return f[key];
 }
 
-/** Which Pro + Impact billing periods have a Stripe price configured. */
-export interface ImpactCheckout {
-  monthly: boolean;
-  annual: boolean;
-}
+/** @deprecated Use PeriodCheckout. Kept so existing imports keep compiling. */
+export type ImpactCheckout = PeriodCheckout;
 
 const IMPACT_CONTACT_HREF =
   "mailto:hello@datacontractgate.com?subject=" + encodeURIComponent("DataContractGate Pro + Impact");
@@ -83,6 +84,21 @@ const TIERS: Tier[] = [
     badge: null,
   },
   {
+    key: "starter",
+    name: "Starter",
+    tagline: "Self-serve production",
+    price: { monthly: "$39", annual: "$32" },
+    priceSub: {
+      monthly: "per month, or $32/mo billed annually ($384/yr)",
+      annual: "per month, billed annually ($384/yr)",
+    },
+    cta: "Upgrade to Starter",
+    ctaHref: "#upgrade",
+    highlight: true,
+    color: "border-green-700/60",
+    badge: "Start here",
+  },
+  {
     key: "growth",
     name: "Pro",
     tagline: "Production workloads",
@@ -93,9 +109,9 @@ const TIERS: Tier[] = [
     },
     cta: "Upgrade to Pro",
     ctaHref: "#upgrade", // handled by onClick when logged in
-    highlight: true,
-    color: "border-green-700/60",
-    badge: "Most popular",
+    highlight: false,
+    color: "border-emerald-800/50",
+    badge: null,
   },
   {
     key: "impact",
@@ -138,8 +154,8 @@ const TIERS: Tier[] = [
 const FAIR_USE = "(fair use)";
 
 const FEATURES: Feature[] = [
-  { label: "Events validated / month",         selfHosted: "Unlimited (local)", free: "100K",            growth: "25M",        enterprise: "Unlimited" },
-  { label: "Active contracts",                 selfHosted: "Unlimited",         free: "3",               growth: "Unlimited (fair use)", enterprise: "Unlimited" },
+  { label: "Events validated / month",         selfHosted: "Unlimited (local)", free: "100K",            starter: "2.5M",      growth: "25M",        enterprise: "Unlimited" },
+  { label: "Active contracts",                 selfHosted: "Unlimited",         free: "3",               starter: "25",       growth: "Unlimited (fair use)", enterprise: "Unlimited" },
   { label: "Contract versions",                selfHosted: "Unlimited",         free: "3 per contract",  growth: "Unlimited (fair use)", enterprise: "Unlimited" },
   { label: "Ingest API",                       selfHosted: true,                free: true,              growth: true,         enterprise: true },
   { label: "Playground (test without save)",   selfHosted: true,                free: true,              growth: true,         enterprise: true },
@@ -213,19 +229,28 @@ function FeatureCell({ value }: { value: string | boolean }) {
 // Page
 // ---------------------------------------------------------------------------
 
-export default function PricingClient({ impactCheckout }: { impactCheckout: ImpactCheckout }) {
+export default function PricingClient({
+  starterCheckout,
+  impactCheckout,
+}: {
+  starterCheckout: PeriodCheckout;
+  impactCheckout: ImpactCheckout;
+}) {
   const [annual, setAnnual] = useState(false);
   // /pricing?plan=impact (the dashboard's impact upgrade link) lands on the card.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("plan") === "impact") {
+    const plan = new URLSearchParams(window.location.search).get("plan");
+    if (plan === "impact") {
       document.getElementById("pro-impact")?.scrollIntoView({ block: "center" });
+    } else if (plan === "starter") {
+      document.getElementById("starter")?.scrollIntoView({ block: "center" });
     }
   }, []);
   // AISchemaGate tiers for AISchemaGate accounts and visitors from
   // aischemagate.com. The brand comes from the request cookie, so the server
   // render already shows the right page (no DataContractGate flash).
   const brand = useBrand();
-  if (brand === "aisg") return <AisgPricing />;
+  if (brand === "aisg") return <AisgPricing starterCheckout={starterCheckout} />;
 
   return (
     <div className="space-y-12 pb-16">
@@ -283,11 +308,11 @@ export default function PricingClient({ impactCheckout }: { impactCheckout: Impa
       </div>
 
       {/* Tier cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-5">
         {TIERS.map((tier) => (
           <div
             key={tier.key}
-            id={tier.key === "impact" ? "pro-impact" : undefined}
+            id={tier.key === "impact" ? "pro-impact" : tier.key === "starter" ? "starter" : undefined}
             className={clsx(
               "relative bg-[#111827] border rounded-2xl p-7 flex flex-col",
               tier.color,
@@ -330,7 +355,9 @@ export default function PricingClient({ impactCheckout }: { impactCheckout: Impa
               )}
             </div>
 
-            {tier.key === "growth" ? (
+            {tier.key === "starter" ? (
+              <StarterUpgradeButton annual={annual} onToggleAnnual={setAnnual} checkout={starterCheckout} />
+            ) : tier.key === "growth" ? (
               <GrowthUpgradeButton annual={annual} onToggleAnnual={setAnnual} />
             ) : tier.key === "impact" ? (
               <ImpactUpgradeButton annual={annual} onToggleAnnual={setAnnual} checkout={impactCheckout} />
@@ -385,7 +412,7 @@ export default function PricingClient({ impactCheckout }: { impactCheckout: Impa
         <h2 className="text-xl font-semibold mb-6 text-center text-slate-300">Full feature comparison</h2>
         <div className="bg-[#111827] border border-[#1f2937] rounded-2xl overflow-hidden">
           {/* Table header */}
-          <div className="grid grid-cols-6 border-b border-[#1f2937]">
+          <div className="grid grid-cols-7 border-b border-[#1f2937]">
             <div className="px-5 py-4 text-xs text-slate-500 uppercase tracking-wider">Feature</div>
             {TIERS.map((t) => (
               <div key={t.key} className={clsx("px-4 py-4 text-center", t.highlight && "bg-green-900/10")}>
@@ -405,7 +432,7 @@ export default function PricingClient({ impactCheckout }: { impactCheckout: Impa
             <div
               key={f.label}
               className={clsx(
-                "grid grid-cols-6 border-b border-[#1f2937]/50 last:border-0",
+                "grid grid-cols-7 border-b border-[#1f2937]/50 last:border-0",
                 i % 2 === 1 && "bg-[#0a0d12]/40"
               )}
             >
@@ -433,7 +460,7 @@ export default function PricingClient({ impactCheckout }: { impactCheckout: Impa
           },
           {
             q: "Is the Free tier time-limited?",
-            a: "No. Cloud Free is permanent. You only need to upgrade when you exceed 100K events/month or need Pro features.",
+            a: "No. Cloud Free is permanent. You only need to upgrade when you exceed 100K events/month or need Starter or Pro features.",
           },
           {
             q: "Is Pro really unlimited?",
@@ -449,7 +476,7 @@ export default function PricingClient({ impactCheckout }: { impactCheckout: Impa
           },
           {
             q: "Do you offer a trial?",
-            a: "Cloud Free needs no credit card. The Pro trial asks for one at checkout, and you are not charged if you cancel before it ends. Enterprise prospects get a POC environment on request.",
+            a: "Cloud Free needs no credit card. The Starter and Pro trials ask for one at checkout, and you are not charged if you cancel before it ends. Enterprise prospects get a POC environment on request.",
           },
           {
             q: "What's the difference between Self-Hosted Free and Cloud Free?",
@@ -478,6 +505,127 @@ export default function PricingClient({ impactCheckout }: { impactCheckout: Impa
           Talk to sales →
         </a>
       </div>
+    </div>
+  );
+}
+
+const STARTER_CONTACT_HREF =
+  "mailto:hello@datacontractgate.com?subject=" + encodeURIComponent("DataContractGate Starter");
+
+// Client component for the in-app Starter upgrade flow.
+function StarterUpgradeButton({
+  annual,
+  onToggleAnnual,
+  checkout,
+}: {
+  annual: boolean;
+  onToggleAnnual: (v: boolean) => void;
+  checkout: PeriodCheckout;
+}) {
+  const { org, loading } = useOrg();
+  const selfHosted = useSelfHosted();
+  const [loadingUpgrade, setLoadingUpgrade] = useState(false);
+  const available = annual ? checkout.annual : checkout.monthly;
+
+  const talkToUs = (note: string) => (
+    <div className="mb-6">
+      <a
+        href={STARTER_CONTACT_HREF}
+        data-testid="starter-cta"
+        className="block text-center py-2.5 rounded-lg text-sm font-semibold transition-colors bg-green-600 hover:bg-green-500 text-white"
+      >
+        Talk to us
+      </a>
+      <p className="text-[10px] text-slate-400 mt-2 leading-snug">{note}</p>
+    </div>
+  );
+
+  async function startUpgrade() {
+    if (!org) {
+      window.location.href = "https://datacontractgate.com/#pricing";
+      return;
+    }
+    setLoadingUpgrade(true);
+    try {
+      const res = await fetch("/api/stripe/create-checkout-session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan: "starter", annual }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.url) {
+        window.location.href = data.url;
+      } else {
+        alert(data.error || "Could not start checkout. Please try again or contact support.");
+      }
+    } catch {
+      alert("Network error starting checkout. Please try again.");
+    } finally {
+      setLoadingUpgrade(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="mb-6">
+        <button
+          disabled
+          className="w-full py-2.5 rounded-lg text-sm font-semibold bg-green-600 text-white opacity-60"
+        >
+          {available ? "Start 30-day trial" : "Talk to us"}
+        </button>
+      </div>
+    );
+  }
+
+  if (org && (isPaidPlan(org.plan) || selfHosted === true)) {
+    return (
+      <a
+        href="/account"
+        data-testid="starter-cta"
+        className="block text-center py-2.5 rounded-lg text-sm font-semibold transition-colors mb-6 bg-[#1f2937] hover:bg-[#2a3449] text-slate-200"
+      >
+        Manage subscription
+      </a>
+    );
+  }
+
+  if (!available) {
+    return talkToUs("Self-serve checkout for Starter opens soon. Email us and we will set up your account.");
+  }
+
+  return (
+    <div className="mb-6">
+      <button
+        onClick={startUpgrade}
+        disabled={loadingUpgrade}
+        data-testid="starter-cta"
+        className="w-full py-2.5 rounded-lg text-sm font-semibold transition-colors bg-green-600 hover:bg-green-500 text-white disabled:opacity-60"
+      >
+        {loadingUpgrade
+          ? "Starting checkout…"
+          : `Start 30-day trial (${annual ? "annual" : "monthly"})`}
+      </button>
+      <button
+        onClick={() => onToggleAnnual(!annual)}
+        disabled={loadingUpgrade}
+        className="w-full mt-2 py-1.5 text-xs rounded-lg text-green-400 hover:text-green-300 underline disabled:opacity-60"
+      >
+        {annual ? "or switch to monthly billing" : "or annual billing (save 17%)"}
+      </button>
+      <p className="text-[10px] text-slate-400 mt-2 leading-snug">
+        Free for 30 days, then{" "}
+        {annual ? "$384 billed annually ($32/mo)" : "$39 billed monthly"}. Your
+        subscription renews automatically until you cancel. A card is required at checkout.
+        Cancel anytime online from
+        Account &rarr; Billing; cancel before the trial ends and you won&rsquo;t be charged.
+        See our{" "}
+        <a href="/terms" className="underline hover:text-slate-300">
+          Terms
+        </a>
+        .
+      </p>
+      <p className="text-[10px] text-slate-500 mt-1">You will be redirected to Stripe Checkout.</p>
     </div>
   );
 }

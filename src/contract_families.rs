@@ -866,7 +866,7 @@ fn family_fork_cap_error(needed: i64, count: i64, limit: i64) -> AppError {
         limit,
         current: count,
         message: format!(
-            "Forking this pipeline creates {needed} contracts. The Free plan allows {limit} contracts and this org already has {count}. Upgrade at {}",
+            "Forking this pipeline creates {needed} contracts. This plan allows {limit} contracts and this org already has {count}. Upgrade at {}",
             crate::plan::PLAN_LIMIT_UPGRADE_URL
         ),
     }

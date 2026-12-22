@@ -40,10 +40,14 @@ export default function FivetranDocsPage() {
         .
       </p>
       <p className="text-slate-400 text-sm leading-relaxed">
-        Paid hosted plans are <code className="text-slate-200">growth</code>,{" "}
-        <code className="text-slate-200">aisg_pro</code>, and{" "}
-        <code className="text-slate-200">enterprise</code> (Pro and Enterprise
-        in the dashboard). Hosted <code className="text-slate-200">free</code>{" "}
+        Paid hosted plans are <code className="text-slate-200">starter</code>,{" "}
+        <code className="text-slate-200">aisg_starter</code>,{" "}
+        <code className="text-slate-200">growth</code>,{" "}
+        <code className="text-slate-200">aisg_pro</code>,{" "}
+        <code className="text-slate-200">impact</code>, and{" "}
+        <code className="text-slate-200">enterprise</code> (Starter, Pro,
+        Pro + Impact, and Enterprise in the dashboard). Hosted{" "}
+        <code className="text-slate-200">free</code>{" "}
         and <code className="text-slate-200">aisg_free</code> receive that 403
         when <code className="text-slate-200">CONTRACTGATE_SELF_HOSTED</code> is
         unset. The API error names those three plan ids. The Contracts form
@@ -224,7 +228,7 @@ export default function FivetranDocsPage() {
           not set. The error is{" "}
           <code className="text-slate-200">
             Forbidden: Connect Fivetran is a paid-plan feature; upgrade to
-            growth, aisg_pro, or enterprise
+            starter, aisg_starter, growth, impact, aisg_pro, or enterprise
           </code>
           .
         </li>
@@ -387,7 +391,9 @@ export default function FivetranDocsPage() {
         </li>
         <li>
           <span className="text-slate-100">410.</span> The cursor is older than
-          plan retention: 90 days on Pro (<code className="text-slate-200">growth</code>,{" "}
+          plan retention: 90 days on Starter and Pro (<code className="text-slate-200">starter</code>,{" "}
+          <code className="text-slate-200">aisg_starter</code>,{" "}
+          <code className="text-slate-200">growth</code>,{" "}
           <code className="text-slate-200">aisg_pro</code>), 365 days on
           Enterprise. The connector drops the cursor and re-syncs from the
           start of what is still stored. Resync the same way if you clear the
