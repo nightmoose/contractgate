@@ -12,6 +12,89 @@ API base URL: https://api.datacontractgate.com
 Dashboard: https://app.datacontractgate.com
 Source: https://github.com/nightmoose/contractgate
 
+## Coding-agent quickstart (DataContractGate + AISchemaGate)
+
+Hand this URL to Claude Code, Cursor, Codex, or another coding agent and ask it to wire up the integration. Everything below was checked against the live API and its OpenAPI spec (https://api.datacontractgate.com/openapi.json).
+
+**Keys.** Trying a contract needs no key (step 1). Deploying a contract and every hosted ingest or egress call needs an API key in the `X-Api-Key` header. A human creates a free key: sign up at https://app.datacontractgate.com/auth/signup, then Account -> API keys -> Create key. Keys look like `cg_live_` + 48 hex characters. Read the key from the `CONTRACTGATE_API_KEY` environment variable and never commit it. A key sent as `Authorization: Bearer` is rejected with 401. Base URL: `https://api.datacontractgate.com`. The same key and org serve both products.
+
+### 1. Try it with no API key
+
+`POST https://api.datacontractgate.com/public/playground/validate`, JSON body `{"yaml_content": "<contract YAML>", "event": { ...one object... }}`. No auth header. Stores nothing. Limit: 1 request/second per IP, burst 8.
+
+Status codes: `200` means the YAML compiled. The body's `passed` is `true` or `false`, and `disposition` is `pass`, `quarantine`, or `drop`. A failing event is still `200`; read `violations`. `422` means the YAML itself is invalid (`{"error": "...", "status": 422}`). `413` means the body is over 64 KiB. `429` means the per-IP limit was hit (`Retry-After`).
+
+Minimal contract (compiled and accepted live):
+
+```yaml
+version: "1.0"
+name: "order-events"
+ontology:
+  entities:
+    - name: order_id
+      type: string
+      required: true
+      pattern: "^ord_[A-Za-z0-9]+$"
+    - name: amount
+      type: integer
+      required: true
+      min: 0
+    - name: currency
+      type: string
+      required: true
+      enum: ["usd", "eur", "gbp"]
+    - name: email
+      type: string
+      required: false
+      format: email
+```
+
+```bash
+curl -sS -X POST https://api.datacontractgate.com/public/playground/validate \
+  -H 'Content-Type: application/json' \
+  -d '{"yaml_content":"version: \"1.0\"\nname: \"order-events\"\nontology:\n  entities:\n    - name: order_id\n      type: string\n      required: true\n      pattern: \"^ord_[A-Za-z0-9]+$\"\n    - name: amount\n      type: integer\n      required: true\n      min: 0\n","event":{"order_id":"bad","amount":-5}}'
+```
+
+Live result: `200`, `passed: false`, `disposition: "quarantine"`, violations `pattern_mismatch` on `order_id` and `range_violation` on `amount`. With `{"order_id":"ord_123","amount":4200}` the result is `200`, `passed: true`, `disposition: "pass"`.
+
+Field rules: `required` defaults to `true` when omitted. `type` is one of `string`, `integer`, `float` (alias `number`), `boolean`, `object`, `array`, `any`, `date`, `timestamp`. Ready-made contracts: `GET /public-contracts` and `GET /public-contracts/{slug}/yaml` (no key).
+
+### 2. Deploy a contract (API key)
+
+`POST /contracts/deploy`, JSON body `{"name": "order-events", "yaml_content": "<YAML as a string>"}`. `201` returns `contract_id` (UUID), `version_id`, `name`, `version`, `deprecated_count`. Save `contract_id`. `400` invalid YAML. `401` missing or bad key. `402` Free plan cap (3 contracts per org, 3 versions per contract). `409` that name and version already exist; bump `version:` in the YAML.
+
+### 3. DataContractGate: validate inbound events (API key)
+
+`POST /v1/ingest/{contract_id}`, body one JSON object or an array of objects (or NDJSON). Optional `?dry_run=true` validates without storing.
+
+- `200`: every event passed.
+- `207`: mixed batch; some passed, some failed.
+- `422`: every event failed (also atomic rejection, idempotency conflict, or a deprecated version pin).
+- `400` malformed or empty body. `401` missing or bad key. `413` body over 10 MB or one event over 1 MB. `429` per-key rate limit.
+
+The body carries `total`, `passed`, `failed`, `quarantined`, `results` (per-event `violations`), and `resolved_version`.
+
+### 4. AISchemaGate: validate LLM output (API key)
+
+`POST /egress/{contract_id}`, body one JSON object or an array. Query `disposition` = `block` (default: drop failing records), `fail` (any failure returns 422), or `tag` (keep failures, marked). `dry_run=true` skips audit and quarantine writes.
+
+- `200`: every record passed.
+- `207`: some records failed (`block` or `tag`).
+- `422`: every record failed, or any record failed with `disposition=fail`. One LLM output is one record, so a single bad output is `422`.
+- `400`, `401`, `413` (body over 1 MB), `429` as above.
+
+The body carries `total`, `passed`, `failed`, `disposition`, `resolved_version`, `payload` (the cleaned records to forward; never forward the original body after a failure), and `outcomes` (per record: `index`, `passed`, `violations`, `action`).
+
+### 5. Install
+
+- Python: `pip install contractgate` (0.4.3) or `pip install aischemagate` (0.5.0, includes `contractgate.llm` / `LLMGate`).
+- Node: `npm install @nightmoose/contractgate-sdk` (0.4.3) or `npm install @nightmoose/aischemagate` (0.4.1).
+- n8n: community node `npm install @nightmoose/n8n-nodes-aischemagate` (0.1.0). Operations: Validate Output, Validate + Auto-Repair, Validate Record. Credential needs the API key.
+- MCP: `npx -y @nightmoose/contractgate-mcp-server` (0.4.3).
+- Local, no account: `git clone https://github.com/nightmoose/contractgate && cd contractgate && make demo` (Docker). Runs the real gateway on your machine with the demo key `cg_demo_key`.
+
+Full deploy walkthrough: https://app.datacontractgate.com/llm-integration.md. AISchemaGate SDK reference: https://www.aischemagate.com/llms-full.txt.
+
 ## Try it with no API key
 
 Validate one event against contract YAML with no account and no API key. The check compiles the YAML, runs the same engine as ingest, and stores nothing.
