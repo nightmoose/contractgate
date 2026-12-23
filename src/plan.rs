@@ -104,6 +104,40 @@ pub fn is_paid(plan: &str) -> bool {
 /// Hosted Free cap on non-deleted contracts per org.
 pub const FREE_CONTRACT_LIMIT: i64 = 3;
 
+// ---------------------------------------------------------------------------
+// Sandbox plan (POST /v1/sandbox/key) — src/sandbox.rs
+// ---------------------------------------------------------------------------
+
+/// Stored `orgs.plan` value for an ephemeral, unauthenticated-mint sandbox key.
+pub const SANDBOX_PLAN: &str = "sandbox";
+
+/// A sandbox org/key's lifetime from mint.
+pub const SANDBOX_KEY_TTL_HOURS: i64 = 48;
+
+/// Per-key token-bucket override set on every minted sandbox key (RFC-021
+/// `api_keys.rate_limit_rps` / `rate_limit_burst` columns).
+pub const SANDBOX_RATE_LIMIT_RPS: u32 = 2;
+pub const SANDBOX_RATE_LIMIT_BURST: u32 = 5;
+
+/// Per-IP mint cap, rolling 24h window. Enforced against `sandbox_key_mints`
+/// (migration 062).
+pub const SANDBOX_MAX_MINTS_PER_IP_PER_DAY: i64 = 3;
+
+/// Events a sandbox org may validate per UTC calendar day. Checked separately
+/// from [`monthly_event_limit`] (see `metering::enforce_plan_limit`) because
+/// the key's whole life is 48h — "per day" is the binding constraint, not
+/// "per month".
+pub const SANDBOX_DAILY_EVENT_LIMIT: i64 = 500;
+
+/// Sandbox contracts per org: same cap as Free. Not a separate constant —
+/// `free_resource_limit` below falls back to [`FREE_CONTRACT_LIMIT`] for any
+/// plan string that isn't paid, Starter, or an Impact-analysis plan, which
+/// `sandbox` matches; `sandbox_plan_fallback_matches_free_caps` (bottom of
+/// this file) pins that behavior down.
+pub fn is_sandbox_plan(plan: &str) -> bool {
+    plan.eq_ignore_ascii_case(SANDBOX_PLAN)
+}
+
 /// Hosted Free cap on versions stored for one contract.
 pub const FREE_VERSION_LIMIT: i64 = 3;
 
@@ -1136,6 +1170,54 @@ mod tests {
         assert!(
             sql.contains("'starter', 'aisg_starter', 'growth', 'aisg_pro', 'enterprise', 'impact'")
         );
+    }
+
+    #[test]
+    fn sandbox_plan_fallback_matches_free_caps() {
+        assert!(is_sandbox_plan("sandbox"));
+        assert!(is_sandbox_plan("SANDBOX"));
+        assert!(!is_sandbox_plan("free"));
+        // Not paid: same tier as Free for every other gate.
+        assert!(!is_paid(SANDBOX_PLAN));
+        assert!(!gate_paid(false, SANDBOX_PLAN));
+        // 3 contracts, same as Free — via the unknown-plan fallback.
+        assert_eq!(
+            free_resource_limit(false, Some(SANDBOX_PLAN), PlanLimitResource::Contracts),
+            Some(FREE_CONTRACT_LIMIT)
+        );
+        assert_eq!(
+            free_resource_limit(false, Some(SANDBOX_PLAN), PlanLimitResource::Versions),
+            Some(FREE_VERSION_LIMIT)
+        );
+        // 7-day retention, same as Free.
+        assert_eq!(log_retention_days(SANDBOX_PLAN), 7);
+        assert_eq!(
+            quarantine_row_cap(SANDBOX_PLAN),
+            Some(FREE_QUARANTINE_ORG_CAP)
+        );
+        assert!(!bulk_replay_allowed(false, SANDBOX_PLAN));
+        assert!(!impact_analysis_allowed(false, SANDBOX_PLAN));
+        assert!(!contract_search_allowed(false, SANDBOX_PLAN));
+        assert_eq!(SANDBOX_MAX_MINTS_PER_IP_PER_DAY, 3);
+        assert_eq!(SANDBOX_DAILY_EVENT_LIMIT, 500);
+        assert_eq!(SANDBOX_KEY_TTL_HOURS, 48);
+        assert_eq!((SANDBOX_RATE_LIMIT_RPS, SANDBOX_RATE_LIMIT_BURST), (2, 5));
+    }
+
+    #[test]
+    fn migration_062_adds_sandbox_plan_additively() {
+        let sql = include_str!("../supabase/migrations/062_sandbox_keys.sql");
+        let lower = sql.to_ascii_lowercase();
+        assert!(sql.contains("'sandbox'"));
+        assert!(sql.contains("orgs_plan_valid"));
+        assert!(lower.contains("add column if not exists expires_at"));
+        assert!(lower.contains("alter column user_id drop not null"));
+        assert!(lower.contains("create table if not exists public.sandbox_key_mints"));
+        assert!(lower.contains("cleanup_expired_sandbox_orgs"));
+        assert!(!lower.contains("drop table"));
+        assert!(!lower.contains("drop column"));
+        assert!(!lower.contains("truncate"));
+        assert!(!lower.contains("set not null"));
     }
 
     fn section<'a>(sql: &'a str, start: &str, end: &str) -> &'a str {

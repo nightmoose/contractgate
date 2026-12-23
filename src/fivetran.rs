@@ -1181,22 +1181,20 @@ async fn finish_connect<H: ConnectHttp + ?Sized, K: ConnectorKeys + ?Sized>(
     verify_group(http, &input).await?;
     let raw = mint_raw_key();
     // Hosted: persist a key scoped to the caller's org and the selected
-    // contracts. Self-host has no user and no org. `api_keys.user_id` and
-    // `org_id` are NOT NULL, and key lookup joins `orgs`, so there is no row
-    // to insert. Auth is off on that instance, so `GET /passed` does not look
-    // the key up. The connector still sends this key.
+    // contracts. Self-host has no user and no org, and `api_keys.org_id` is
+    // NOT NULL (key lookup joins `orgs`), so there is no row to insert. Auth
+    // is off on that instance, so `GET /passed` does not look the key up.
+    // The connector still sends this key.
     let key_id = if let Some(caller) = caller {
+        // `connect_allowed` above already requires a paid plan, so a sandbox
+        // key (the only kind with no human owner) can never reach here —
+        // this is a defensive 401, not a reachable path.
+        let user_id = caller.user_id.ok_or(AppError::Unauthorized)?;
         let prefix = &raw[..12];
         let hash = hash_key(&raw);
         Some(
-            keys.insert(
-                caller.user_id,
-                caller.org_id,
-                prefix,
-                &hash,
-                &input.contract_ids,
-            )
-            .await?,
+            keys.insert(user_id, caller.org_id, prefix, &hash, &input.contract_ids)
+                .await?,
         )
     } else {
         None
@@ -1393,11 +1391,13 @@ mod tests {
     fn caller() -> ValidatedKey {
         ValidatedKey {
             api_key_id: Uuid::nil(),
-            user_id: Uuid::from_u128(1),
+            user_id: Some(Uuid::from_u128(1)),
             org_id: Uuid::from_u128(2),
             allowed_contract_ids: None,
             rate_limit_rps: None,
             rate_limit_burst: None,
+            plan: "free".to_string(),
+            expires_at: None,
         }
     }
 

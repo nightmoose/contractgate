@@ -2724,11 +2724,13 @@ mod org_scoping {
         let expected_org = Uuid::new_v4();
         let key = super::super::api_key_auth::ValidatedKey {
             api_key_id: Uuid::nil(),
-            user_id: Uuid::new_v4(),
+            user_id: Some(Uuid::new_v4()),
             org_id: expected_org,
             allowed_contract_ids: None,
             rate_limit_rps: None,
             rate_limit_burst: None,
+            plan: "free".to_string(),
+            expires_at: None,
         };
 
         let req = Request::builder()
@@ -3103,11 +3105,13 @@ metrics: []
                     move |mut req: axum::extract::Request, next: axum::middleware::Next| async move {
                         req.extensions_mut().insert(ValidatedKey {
                             api_key_id: Uuid::new_v4(),
-                            user_id: Uuid::new_v4(),
+                            user_id: Some(Uuid::new_v4()),
                             org_id: org,
                             allowed_contract_ids: None,
                             rate_limit_rps: None,
                             rate_limit_burst: None,
+                            plan: "free".to_string(),
+                            expires_at: None,
                         });
                         next.run(req).await
                     },
@@ -5192,11 +5196,13 @@ mod streaming_gate {
                     if let Some(org_id) = org {
                         req.extensions_mut().insert(ValidatedKey {
                             api_key_id: Uuid::new_v4(),
-                            user_id: Uuid::new_v4(),
+                            user_id: Some(Uuid::new_v4()),
                             org_id,
                             allowed_contract_ids: None,
                             rate_limit_rps: None,
                             rate_limit_burst: None,
+                            plan: "free".to_string(),
+                            expires_at: None,
                         });
                     }
                     next.run(req).await
@@ -5553,11 +5559,13 @@ mod odcs_import_target {
                 move |mut req: axum::extract::Request, next: axum::middleware::Next| async move {
                     req.extensions_mut().insert(ValidatedKey {
                         api_key_id: Uuid::new_v4(),
-                        user_id: Uuid::new_v4(),
+                        user_id: Some(Uuid::new_v4()),
                         org_id: org,
                         allowed_contract_ids: None,
                         rate_limit_rps: None,
                         rate_limit_burst: None,
+                        plan: "free".to_string(),
+                        expires_at: None,
                     });
                     next.run(req).await
                 },
@@ -6568,11 +6576,13 @@ metrics: []
                 move |mut req: axum::extract::Request, next: axum::middleware::Next| async move {
                     req.extensions_mut().insert(ValidatedKey {
                         api_key_id: Uuid::new_v4(),
-                        user_id: Uuid::new_v4(),
+                        user_id: Some(Uuid::new_v4()),
                         org_id: org,
                         allowed_contract_ids: None,
                         rate_limit_rps: None,
                         rate_limit_burst: None,
+                        plan: "free".to_string(),
+                        expires_at: None,
                     });
                     next.run(req).await
                 },
@@ -7609,11 +7619,13 @@ metrics: []
                 move |mut req: axum::extract::Request, next: axum::middleware::Next| async move {
                     req.extensions_mut().insert(ValidatedKey {
                         api_key_id: Uuid::new_v4(),
-                        user_id: Uuid::new_v4(),
+                        user_id: Some(Uuid::new_v4()),
                         org_id: org,
                         allowed_contract_ids: None,
                         rate_limit_rps: None,
                         rate_limit_burst: None,
+                        plan: "free".to_string(),
+                        expires_at: None,
                     });
                     next.run(req).await
                 },
@@ -7851,11 +7863,13 @@ mod free_plan_limits {
                 move |mut req: axum::extract::Request, next: axum::middleware::Next| async move {
                     req.extensions_mut().insert(ValidatedKey {
                         api_key_id: Uuid::new_v4(),
-                        user_id: Uuid::new_v4(),
+                        user_id: Some(Uuid::new_v4()),
                         org_id: org,
                         allowed_contract_ids: None,
                         rate_limit_rps: None,
                         rate_limit_burst: None,
+                        plan: "free".to_string(),
+                        expires_at: None,
                     });
                     next.run(req).await
                 },
@@ -8623,6 +8637,554 @@ ontology:
             StatusCode::OK,
             "a second address is its own bucket: {}",
             other.text()
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// POST /v1/sandbox/key (migration 062) — router-level, requires DATABASE_URL
+// ---------------------------------------------------------------------------
+//
+// Pure-logic coverage (route allowlist, IP hashing, body parsing, expiry) is
+// in src/sandbox.rs and src/api_key_auth.rs; this module is the full-stack
+// flow through the real `build_router` (real `require_api_key`, real DB).
+#[cfg(test)]
+mod sandbox_key_tests {
+    use axum::http::StatusCode;
+    use axum_test::TestServer;
+    use serde_json::{json, Value};
+    use std::sync::Arc;
+    use uuid::Uuid;
+
+    use super::super::{build_router, AppState};
+
+    async fn pool() -> sqlx::PgPool {
+        let db_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
+        sqlx::PgPool::connect(&db_url).await.expect("connect")
+    }
+
+    fn server_for(pool: sqlx::PgPool) -> TestServer {
+        let state = Arc::new(AppState::new(pool, false, None, None));
+        TestServer::new(build_router(state))
+    }
+
+    fn body_of(res: &axum_test::TestResponse) -> Value {
+        res.json::<Value>()
+    }
+
+    /// A fresh, never-reused "IP" for each mint so the 3-per-24h cap in one
+    /// test can't be tripped by another test's mints sharing the same bucket.
+    /// `client_ip_label` doesn't validate IP shape, so any unique string works.
+    fn fresh_ip() -> String {
+        Uuid::new_v4().to_string()
+    }
+
+    async fn mint(server: &TestServer, ip: &str) -> axum_test::TestResponse {
+        server
+            .post("/v1/sandbox/key")
+            .add_header("fly-client-ip", ip)
+            .await
+    }
+
+    /// Expire the org immediately and run the real cleanup function — doubles
+    /// as test teardown and as incidental coverage of
+    /// `cleanup_expired_sandbox_orgs()`. Asserts the org is actually gone
+    /// afterwards (not just that the call didn't error) so every test that
+    /// deploys a contract under a sandbox key — which gets a `stable`
+    /// `contract_versions` row straight away — doubles as a regression test
+    /// for the "only draft versions may be deleted" cleanup bug fixed in
+    /// migration 063.
+    async fn cleanup_org(pool: &sqlx::PgPool, org_id: Uuid) {
+        sqlx::query("UPDATE orgs SET expires_at = now() - interval '1 second' WHERE id = $1")
+            .bind(org_id)
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query("SELECT public.cleanup_expired_sandbox_orgs()")
+            .execute(pool)
+            .await
+            .unwrap();
+        let still_there: Option<Uuid> = sqlx::query_scalar("SELECT id FROM orgs WHERE id = $1")
+            .bind(org_id)
+            .fetch_optional(pool)
+            .await
+            .unwrap();
+        assert!(
+            still_there.is_none(),
+            "cleanup_expired_sandbox_orgs() did not delete org {org_id}"
+        );
+    }
+
+    const YAML: &str = "version: \"1.0\"\nname: \"sandbox_flow\"\nontology:\n  entities:\n    - name: user_id\n      type: string\n      required: true\nglossary: []\nmetrics: []\n";
+
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Postgres migrated through 062"]
+    async fn mint_returns_201_with_expected_shape() {
+        let pool = pool().await;
+        let server = server_for(pool.clone());
+        let res = mint(&server, &fresh_ip()).await;
+        assert_eq!(res.status_code(), StatusCode::CREATED, "{}", res.text());
+        let body = body_of(&res);
+
+        let api_key = body["api_key"].as_str().expect("api_key");
+        assert!(api_key.starts_with("cg_live_"), "len={}", api_key.len());
+        assert_eq!(api_key.len(), 56, "cg_live_ + 48 hex chars");
+        assert_eq!(body["plan"], "sandbox");
+        assert_eq!(body["limits"]["requests_per_second"], 2);
+        assert_eq!(body["limits"]["burst"], 5);
+        assert_eq!(body["limits"]["events_per_day"], 500);
+        assert_eq!(body["limits"]["max_contracts"], 3);
+        assert_eq!(
+            body["claim_url"],
+            "https://app.datacontractgate.com/auth/signup"
+        );
+        assert!(body["expires_at"].as_str().is_some());
+        assert!(!body["allowed_endpoints"].as_array().unwrap().is_empty());
+        assert!(body["note"].as_str().unwrap().contains("48h"));
+
+        let org_id: Uuid = body["org_id"].as_str().unwrap().parse().unwrap();
+        cleanup_org(&pool, org_id).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Postgres migrated through 062"]
+    async fn ip_mint_cap_three_per_24h_a_different_ip_still_succeeds() {
+        let pool = pool().await;
+        let server = server_for(pool.clone());
+        let ip = fresh_ip();
+        let mut orgs = Vec::new();
+
+        for i in 0..3 {
+            let res = mint(&server, &ip).await;
+            assert_eq!(
+                res.status_code(),
+                StatusCode::CREATED,
+                "mint {i}: {}",
+                res.text()
+            );
+            orgs.push(Uuid::parse_str(body_of(&res)["org_id"].as_str().unwrap()).unwrap());
+        }
+
+        let fourth = mint(&server, &ip).await;
+        assert_eq!(
+            fourth.status_code(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "{}",
+            fourth.text()
+        );
+        assert_eq!(body_of(&fourth)["error"], "sandbox_rate_limited");
+
+        let other_ip = fresh_ip();
+        let ok = mint(&server, &other_ip).await;
+        assert_eq!(ok.status_code(), StatusCode::CREATED, "{}", ok.text());
+        orgs.push(Uuid::parse_str(body_of(&ok)["org_id"].as_str().unwrap()).unwrap());
+
+        for org_id in orgs {
+            cleanup_org(&pool, org_id).await;
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Postgres migrated through 062"]
+    async fn sandbox_key_allows_deploy_ingest_egress_and_quarantine_read() {
+        let pool = pool().await;
+        let server = server_for(pool.clone());
+        let mint_res = mint(&server, &fresh_ip()).await;
+        assert_eq!(
+            mint_res.status_code(),
+            StatusCode::CREATED,
+            "{}",
+            mint_res.text()
+        );
+        let mint_body = body_of(&mint_res);
+        let api_key = mint_body["api_key"].as_str().unwrap().to_string();
+        let org_id: Uuid = mint_body["org_id"].as_str().unwrap().parse().unwrap();
+
+        let deploy = server
+            .post("/contracts/deploy")
+            .add_header("x-api-key", &api_key)
+            .json(&json!({"name": "sandbox_flow", "yaml_content": YAML}))
+            .await;
+        assert_eq!(
+            deploy.status_code(),
+            StatusCode::CREATED,
+            "{}",
+            deploy.text()
+        );
+        let contract_id = body_of(&deploy)["contract_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let valid_ingest = server
+            .post(&format!("/v1/ingest/{contract_id}"))
+            .add_header("x-api-key", &api_key)
+            .json(&json!({"user_id": "alice"}))
+            .await;
+        assert_eq!(
+            valid_ingest.status_code(),
+            StatusCode::OK,
+            "{}",
+            valid_ingest.text()
+        );
+
+        let invalid_ingest = server
+            .post(&format!("/v1/ingest/{contract_id}"))
+            .add_header("x-api-key", &api_key)
+            .json(&json!({}))
+            .await;
+        assert_eq!(
+            invalid_ingest.status_code(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            invalid_ingest.text()
+        );
+
+        let valid_egress = server
+            .post(&format!("/egress/{contract_id}"))
+            .add_header("x-api-key", &api_key)
+            .json(&json!({"user_id": "bob"}))
+            .await;
+        assert_eq!(
+            valid_egress.status_code(),
+            StatusCode::OK,
+            "{}",
+            valid_egress.text()
+        );
+
+        let invalid_egress = server
+            .post(&format!("/egress/{contract_id}?disposition=fail"))
+            .add_header("x-api-key", &api_key)
+            .json(&json!({}))
+            .await;
+        assert_eq!(
+            invalid_egress.status_code(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            invalid_egress.text()
+        );
+
+        let quarantine = server
+            .get("/quarantine")
+            .add_header("x-api-key", &api_key)
+            .await;
+        assert_eq!(
+            quarantine.status_code(),
+            StatusCode::OK,
+            "{}",
+            quarantine.text()
+        );
+
+        let contracts = server
+            .get("/contracts")
+            .add_header("x-api-key", &api_key)
+            .await;
+        assert_eq!(
+            contracts.status_code(),
+            StatusCode::OK,
+            "{}",
+            contracts.text()
+        );
+
+        cleanup_org(&pool, org_id).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Postgres migrated through 062"]
+    async fn sandbox_key_blocked_routes_return_403() {
+        let pool = pool().await;
+        let server = server_for(pool.clone());
+        let mint_res = mint(&server, &fresh_ip()).await;
+        let mint_body = body_of(&mint_res);
+        let api_key = mint_body["api_key"].as_str().unwrap().to_string();
+        let org_id: Uuid = mint_body["org_id"].as_str().unwrap().parse().unwrap();
+
+        let get_cases = [
+            "/contracts/search/related",
+            "/settings/payload-storage",
+            "/contracts/publications",
+        ];
+        for path in get_cases {
+            let res = server.get(path).add_header("x-api-key", &api_key).await;
+            assert_eq!(
+                res.status_code(),
+                StatusCode::FORBIDDEN,
+                "GET {path}: {}",
+                res.text()
+            );
+            assert_eq!(
+                body_of(&res)["error"],
+                "sandbox_route_forbidden",
+                "GET {path}"
+            );
+        }
+
+        let post_cases = [
+            "/v1/integrations/fivetran/connect",
+            "/contracts/search/suggest",
+            "/contract-families",
+            "/quarantine/replay",
+            "/lineage",
+            "/contracts/scaffold",
+        ];
+        for path in post_cases {
+            let res = server
+                .post(path)
+                .add_header("x-api-key", &api_key)
+                .json(&json!({}))
+                .await;
+            assert_eq!(
+                res.status_code(),
+                StatusCode::FORBIDDEN,
+                "POST {path}: {}",
+                res.text()
+            );
+            assert_eq!(
+                body_of(&res)["error"],
+                "sandbox_route_forbidden",
+                "POST {path}"
+            );
+        }
+
+        cleanup_org(&pool, org_id).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Postgres migrated through 062"]
+    async fn expired_sandbox_key_is_rejected_with_401() {
+        let pool = pool().await;
+        let server = server_for(pool.clone());
+        let mint_res = mint(&server, &fresh_ip()).await;
+        let mint_body = body_of(&mint_res);
+        let api_key = mint_body["api_key"].as_str().unwrap().to_string();
+        let org_id: Uuid = mint_body["org_id"].as_str().unwrap().parse().unwrap();
+
+        sqlx::query("UPDATE orgs SET expires_at = now() - interval '1 minute' WHERE id = $1")
+            .bind(org_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let res = server.get("/me").add_header("x-api-key", &api_key).await;
+        assert_eq!(
+            res.status_code(),
+            StatusCode::UNAUTHORIZED,
+            "{}",
+            res.text()
+        );
+        assert_eq!(body_of(&res)["error"], "sandbox_key_expired");
+
+        cleanup_org(&pool, org_id).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Postgres migrated through 062"]
+    async fn sandbox_contract_limit_is_three() {
+        let pool = pool().await;
+        let server = server_for(pool.clone());
+        let mint_res = mint(&server, &fresh_ip()).await;
+        let mint_body = body_of(&mint_res);
+        let api_key = mint_body["api_key"].as_str().unwrap().to_string();
+        let org_id: Uuid = mint_body["org_id"].as_str().unwrap().parse().unwrap();
+
+        for i in 0..3 {
+            let yaml = format!(
+                "version: \"1.0\"\nname: \"sbx_limit_{i}\"\nontology:\n  entities:\n    - name: id\n      type: string\n      required: true\nglossary: []\nmetrics: []\n"
+            );
+            let res = server
+                .post("/contracts/deploy")
+                .add_header("x-api-key", &api_key)
+                .json(&json!({"name": format!("sbx_limit_{i}"), "yaml_content": yaml}))
+                .await;
+            assert_eq!(
+                res.status_code(),
+                StatusCode::CREATED,
+                "contract {i}: {}",
+                res.text()
+            );
+        }
+
+        let yaml4 = "version: \"1.0\"\nname: \"sbx_limit_3\"\nontology:\n  entities:\n    - name: id\n      type: string\n      required: true\nglossary: []\nmetrics: []\n";
+        let fourth = server
+            .post("/contracts/deploy")
+            .add_header("x-api-key", &api_key)
+            .json(&json!({"name": "sbx_limit_3", "yaml_content": yaml4}))
+            .await;
+        assert_eq!(
+            fourth.status_code(),
+            StatusCode::PAYMENT_REQUIRED,
+            "{}",
+            fourth.text()
+        );
+        assert_eq!(body_of(&fourth)["code"], "plan_limit");
+        assert_eq!(body_of(&fourth)["resource"], "contracts");
+
+        cleanup_org(&pool, org_id).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Postgres migrated through 062"]
+    async fn sandbox_daily_event_cap_blocks_ingest_at_500() {
+        let pool = pool().await;
+        let server = server_for(pool.clone());
+        let mint_res = mint(&server, &fresh_ip()).await;
+        let mint_body = body_of(&mint_res);
+        let api_key = mint_body["api_key"].as_str().unwrap().to_string();
+        let org_id: Uuid = mint_body["org_id"].as_str().unwrap().parse().unwrap();
+
+        let deploy = server
+            .post("/contracts/deploy")
+            .add_header("x-api-key", &api_key)
+            .json(&json!({"name": "sandbox_flow", "yaml_content": YAML}))
+            .await;
+        assert_eq!(
+            deploy.status_code(),
+            StatusCode::CREATED,
+            "{}",
+            deploy.text()
+        );
+        let contract_id = body_of(&deploy)["contract_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // Seed the daily counter straight to the cap instead of sending 500
+        // real requests.
+        let day = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        sqlx::query(
+            "INSERT INTO org_monthly_usage (org_id, period, events) VALUES ($1, $2, 500) \
+             ON CONFLICT (org_id, period) DO UPDATE SET events = 500",
+        )
+        .bind(org_id)
+        .bind(&day)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let res = server
+            .post(&format!("/v1/ingest/{contract_id}"))
+            .add_header("x-api-key", &api_key)
+            .json(&json!({"user_id": "alice"}))
+            .await;
+        assert_eq!(
+            res.status_code(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "{}",
+            res.text()
+        );
+        let body = body_of(&res);
+        assert_eq!(body["plan"], "sandbox");
+        assert_eq!(body["limit"], 500);
+        assert_eq!(body["period"], day);
+
+        cleanup_org(&pool, org_id).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Postgres migrated through 062"]
+    async fn cleanup_removes_expired_sandbox_orgs_and_their_keys() {
+        let pool = pool().await;
+        let org_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO orgs (id, name, slug, plan, expires_at) \
+             VALUES ($1, 'cleanup test', $2, 'sandbox', now() - interval '1 minute')",
+        )
+        .bind(org_id)
+        .bind(format!("cleanup-{}", org_id.simple()))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO api_keys (id, user_id, org_id, name, key_prefix, key_hash, expires_at) \
+             VALUES ($1, NULL, $2, 'k', 'cg_live_ab12', 'x', now() - interval '1 minute')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(org_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let deleted: i32 = sqlx::query_scalar("SELECT public.cleanup_expired_sandbox_orgs()")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert!(deleted >= 1);
+
+        let still_there: Option<Uuid> = sqlx::query_scalar("SELECT id FROM orgs WHERE id = $1")
+            .bind(org_id)
+            .fetch_optional(&pool)
+            .await
+            .unwrap();
+        assert!(still_there.is_none(), "expired sandbox org must be gone");
+    }
+
+    /// Regression test for the bug fixed in migration 063:
+    /// `POST /contracts/deploy` inserts `contract_versions` with
+    /// `state = 'stable'` directly (sandbox contracts are never `draft`), and
+    /// the `contract_versions_deletable_draft_only` trigger used to reject
+    /// deleting any non-draft row — including, via `ON DELETE CASCADE` from
+    /// `contracts`, one belonging to an expired sandbox org — which aborted
+    /// `cleanup_expired_sandbox_orgs()` entirely. A sandbox org that deployed
+    /// a contract must still be fully removable.
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Postgres migrated through 063"]
+    async fn cleanup_removes_expired_sandbox_org_with_deployed_stable_contract() {
+        let pool = pool().await;
+        let org_id = Uuid::new_v4();
+        let contract_id = Uuid::new_v4();
+        let version_id = Uuid::new_v4();
+
+        sqlx::query(
+            "INSERT INTO orgs (id, name, slug, plan, expires_at) \
+             VALUES ($1, 'cleanup stable test', $2, 'sandbox', now() - interval '1 minute')",
+        )
+        .bind(org_id)
+        .bind(format!("cleanup-stable-{}", org_id.simple()))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO contracts (id, org_id, name) VALUES ($1, $2, 'sbx-contract')")
+            .bind(contract_id)
+            .bind(org_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO contract_versions \
+                 (id, contract_id, version, state, yaml_content, created_at, promoted_at) \
+             VALUES ($1, $2, '1.0.0', 'stable', 'version: \"1.0\"', now(), now())",
+        )
+        .bind(version_id)
+        .bind(contract_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let deleted: i32 = sqlx::query_scalar("SELECT public.cleanup_expired_sandbox_orgs()")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert!(deleted >= 1);
+
+        let org_gone: Option<Uuid> = sqlx::query_scalar("SELECT id FROM orgs WHERE id = $1")
+            .bind(org_id)
+            .fetch_optional(&pool)
+            .await
+            .unwrap();
+        assert!(
+            org_gone.is_none(),
+            "expired sandbox org with a deployed stable contract must be gone"
+        );
+
+        let version_gone: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM contract_versions WHERE id = $1")
+                .bind(version_id)
+                .fetch_optional(&pool)
+                .await
+                .unwrap();
+        assert!(
+            version_gone.is_none(),
+            "stable contract_versions row must be deleted along with the sandbox org"
         );
     }
 }

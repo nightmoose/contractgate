@@ -248,15 +248,19 @@ async fn finish_verified(
     // 4. Parse `sub` as UUID.
     let user_id: Uuid = claims.sub.parse().map_err(|_| JwtAuthError::InvalidSub)?;
 
-    // 5. Look up the user's primary (oldest live) org membership.
+    // 5. Look up the user's primary (oldest live) org membership, plus its
+    //    plan (migration 062: lets route-scoping middleware check `is_sandbox()`
+    //    without a second round trip; in practice a JWT session's org is never
+    //    `sandbox` — sandbox orgs have no `org_memberships` row at all).
     //    Backend connects as service role → no RLS interference.
-    let row = sqlx::query_as::<_, (Uuid,)>(
+    let row = sqlx::query_as::<_, (Uuid, String)>(
         r#"
-        SELECT org_id
-        FROM   org_memberships
-        WHERE  user_id    = $1
-          AND  deleted_at IS NULL
-        ORDER  BY joined_at ASC
+        SELECT m.org_id, o.plan
+        FROM   org_memberships m
+        JOIN   orgs o ON o.id = m.org_id
+        WHERE  m.user_id    = $1
+          AND  m.deleted_at IS NULL
+        ORDER  BY m.joined_at ASC
         LIMIT  1
         "#,
     )
@@ -265,16 +269,18 @@ async fn finish_verified(
     .await
     .map_err(JwtAuthError::DbError)?;
 
-    let org_id = row.ok_or(JwtAuthError::NoOrgMembership)?.0;
+    let (org_id, plan) = row.ok_or(JwtAuthError::NoOrgMembership)?;
 
     // 6. Build a ValidatedKey with nil api_key_id (JWT session sentinel).
     Ok(ValidatedKey {
         api_key_id: Uuid::nil(),
-        user_id,
+        user_id: Some(user_id),
         org_id,
         allowed_contract_ids: None,
         rate_limit_rps: None,
         rate_limit_burst: None,
+        plan,
+        expires_at: None,
     })
 }
 

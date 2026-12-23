@@ -100,11 +100,13 @@ mod tests {
     fn key(api_key_id: Uuid) -> ValidatedKey {
         ValidatedKey {
             api_key_id,
-            user_id: Uuid::new_v4(),
+            user_id: Some(Uuid::new_v4()),
             org_id: Uuid::new_v4(),
             allowed_contract_ids: None,
             rate_limit_rps: None,
             rate_limit_burst: None,
+            plan: "free".to_string(),
+            expires_at: None,
         }
     }
 
