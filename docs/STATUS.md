@@ -140,6 +140,8 @@ them by name only.
 
 ---
 
+*2026-12-22: `POST /v1/sandbox/key`, unauthenticated: mints an ephemeral `sandbox`-plan org plus one `cg_live_` key good for 48h, so a coding agent can deploy -> ingest -> egress with zero human signup. Capped at 3 mints per IP per rolling 24h (`sandbox_key_mints` table), 2 req/s burst 5 per key, 500 events/day (a daily variant of the RFC-083 monthly counter), 3 contracts (the existing Free cap), and a deny-by-default route allowlist enforced in `require_api_key` (`src/sandbox.rs::sandbox_route_allowed`). `api_keys.user_id` is now nullable (sandbox keys have no human owner) rather than a fabricated `auth.users` row; `orgs.expires_at` / `api_keys.expires_at` are additive NULL-default columns. A 15-minute background task (plus an optional pg_cron hook) hard-deletes expired sandbox orgs. Migration `062_sandbox_keys.sql`. No new RFC. See `docs/sandbox-key-reference.md`.*
+
 *2026-12-02: RFC-122: `CONTRACT_SEARCH_ENABLED` flag turned on in production `fly.toml` (paid plans; Free gets 402 plan_limit). Model potion-base-8M loads lazily on first use (about 70 MB). Rollback: set the flag to `false` or remove it from `fly.toml`. See `docs/rfcs/122-semantic-contract-search.md`.*
 
 *2026-12-02: RFC-122 phases 5 and 6: dashboard Related tab, promote and wizard similar-contract hints, shared `dashboard/lib/contract-search` client with plan and disable handling; MCP `find_similar_contracts` and `similar_contracts` on `infer_contract`; Python and TypeScript SDK search methods; `docs/contract-search-reference.md` and llms index entry. Backend flag and plan gate ship separately.*

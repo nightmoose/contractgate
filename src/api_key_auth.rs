@@ -52,7 +52,8 @@ use uuid::Uuid;
 #[derive(FromRow)]
 struct ApiKeyRow {
     id: Uuid,
-    user_id: Uuid,
+    /// NULL for a sandbox key (migration 062) — it has no human owner.
+    user_id: Option<Uuid>,
     org_id: Uuid,
     key_hash: String,
     allowed_contract_ids: Option<Vec<Uuid>>,
@@ -62,6 +63,9 @@ struct ApiKeyRow {
     /// The owning org's plan; sets the default rate limit when the key has
     /// no override.
     org_plan: String,
+    /// Sandbox-key expiry (migration 062): the key's own `expires_at`, or
+    /// else its org's. NULL for every non-sandbox key — never expires.
+    expires_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 /// How long a validated key stays in the cache before re-verification.
@@ -79,7 +83,8 @@ const MAX_CACHE_ENTRIES: usize = 10_000;
 #[derive(Clone, Debug)]
 pub struct ValidatedKey {
     pub api_key_id: Uuid,
-    pub user_id: Uuid,
+    /// NULL for a sandbox key (migration 062) — it has no human owner.
+    pub user_id: Option<Uuid>,
     /// The org this key belongs to. All queries are scoped to this org.
     pub org_id: Uuid,
     /// NULL → unrestricted; Some → key only works for listed contract UUIDs.
@@ -90,6 +95,24 @@ pub struct ValidatedKey {
     pub rate_limit_rps: Option<u32>,
     /// Burst for this key, resolved the same way as `rate_limit_rps`.
     pub rate_limit_burst: Option<u32>,
+    /// The owning org's plan (e.g. `"sandbox"`). Lets middleware decide
+    /// route scoping without a second DB round trip.
+    pub plan: String,
+    /// Sandbox-key expiry (migration 062). `None` for every non-sandbox key.
+    pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+impl ValidatedKey {
+    /// `true` once this key's (or its org's) `expires_at` has passed.
+    /// Always `false` for non-sandbox keys (`expires_at` is `None`).
+    pub fn is_expired(&self) -> bool {
+        self.expires_at.is_some_and(|e| e <= chrono::Utc::now())
+    }
+
+    /// `true` for a sandbox-minted key (migration 062 / `POST /v1/sandbox/key`).
+    pub fn is_sandbox(&self) -> bool {
+        crate::plan::is_sandbox_plan(&self.plan)
+    }
 }
 
 impl ValidatedKey {
@@ -327,7 +350,8 @@ async fn verify_against_db(
     let row = sqlx::query_as::<_, ApiKeyRow>(
         r#"
         SELECT k.id, k.user_id, k.org_id, k.key_hash, k.allowed_contract_ids,
-               k.rate_limit_rps, k.rate_limit_burst, o.plan AS org_plan
+               k.rate_limit_rps, k.rate_limit_burst, o.plan AS org_plan,
+               COALESCE(k.expires_at, o.expires_at) AS expires_at
         FROM   api_keys k
         JOIN   orgs o ON o.id = k.org_id
         WHERE  k.key_prefix = $1
@@ -372,6 +396,8 @@ async fn verify_against_db(
         allowed_contract_ids: row.allowed_contract_ids,
         rate_limit_rps: Some(row.rate_limit_rps.map_or(plan_rps, |v| v as u32)),
         rate_limit_burst: Some(row.rate_limit_burst.map_or(plan_burst, |v| v as u32)),
+        plan: row.org_plan,
+        expires_at: row.expires_at,
     }))
 }
 
@@ -406,12 +432,37 @@ mod tests {
     fn dummy_key() -> ValidatedKey {
         ValidatedKey {
             api_key_id: Uuid::new_v4(),
-            user_id: Uuid::new_v4(),
+            user_id: Some(Uuid::new_v4()),
             org_id: Uuid::new_v4(),
             allowed_contract_ids: None,
             rate_limit_rps: None,
             rate_limit_burst: None,
+            plan: "free".to_string(),
+            expires_at: None,
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // Sandbox keys (migration 062): expiry + plan helpers
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn non_sandbox_key_never_expires() {
+        let key = dummy_key();
+        assert!(!key.is_expired());
+        assert!(!key.is_sandbox());
+    }
+
+    #[test]
+    fn sandbox_key_expiry_is_live_not_cached() {
+        let mut key = dummy_key();
+        key.plan = "sandbox".to_string();
+        key.expires_at = Some(chrono::Utc::now() - chrono::Duration::seconds(1));
+        assert!(key.is_sandbox());
+        assert!(key.is_expired(), "past expires_at must be expired");
+
+        key.expires_at = Some(chrono::Utc::now() + chrono::Duration::hours(1));
+        assert!(!key.is_expired(), "future expires_at must not be expired");
     }
 
     // -----------------------------------------------------------------------

@@ -615,6 +615,7 @@ fn build_openapi() -> String {
 /// Paths added after the main `json!` block, which sits at the macro's
 /// recursion limit. One small `json!` per path keeps each expansion shallow.
 fn extra_openapi_paths(paths: &mut serde_json::Map<String, Value>) {
+    paths.insert("/v1/sandbox/key".into(), json!({"post": {"operationId": "mint_sandbox_key", "summary": "Mint a zero-signup, 48h trial API key (no auth)", "description": "Creates an ephemeral sandbox org plus one cg_live_ key, good for 48h: 2 req/s (burst 5), 500 events/day, 3 contracts max, and a small read/deploy/ingest/egress route allowlist. Body is optional ({} or {\"label\": \"...\"}); an absent Content-Type or empty body is fine. Capped at 3 mints per IP per rolling 24h.", "requestBody": {"required": false, "content": {"application/json": {"schema": {"type": "object", "properties": {"label": {"type": "string"}}}}}}, "responses": {"201": {"description": "Minted", "content": {"application/json": {"schema": {"type": "object", "required": ["api_key", "org_id", "plan", "expires_at", "limits", "allowed_endpoints", "claim_url", "note"], "properties": {"api_key": {"type": "string", "description": "cg_live_... — shown once"}, "org_id": {"type": "string", "format": "uuid"}, "plan": {"type": "string", "enum": ["sandbox"]}, "expires_at": {"type": "string", "format": "date-time"}, "limits": {"type": "object", "properties": {"requests_per_second": {"type": "integer"}, "burst": {"type": "integer"}, "events_per_day": {"type": "integer"}, "max_contracts": {"type": "integer"}}}, "allowed_endpoints": {"type": "array", "items": {"type": "string"}}, "claim_url": {"type": "string"}, "note": {"type": "string"}}}}}}, "429": {"description": "Maximum 3 sandbox keys per IP per 24 hours exceeded (code sandbox_rate_limited)"}}}}));
     paths.insert("/contracts/{id}/versions/latest-stable".into(), json!({"get": {"operationId": "get_latest_stable_version", "summary": "Latest stable version (viewer+)", "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}], "responses": {"200": {"description": "Version"}, "401": {"description": "Missing or invalid credentials"}, "404": {"description": "Contract not found or no stable version"}}, "security": [{"ApiKeyAuth": []}]}}));
     paths.insert("/contracts/{id}/versions/{version}".into(), json!({"get": {"operationId": "get_version", "summary": "Get a stored version (viewer+)", "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "version", "in": "path", "required": true, "schema": {"type": "string"}}], "responses": {"200": {"description": "Version, including yaml_content (its version: and name: match the row and contract)"}, "401": {"description": "Missing or invalid credentials"}, "404": {"description": "Contract or version not found"}}, "security": [{"ApiKeyAuth": []}]}, "patch": {"operationId": "patch_version", "summary": "Edit a draft's YAML (editor+)", "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "version", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["yaml_content"], "properties": {"yaml_content": {"type": "string"}}}}}}, "responses": {"200": {"description": "Updated draft"}, "400": {"description": "Invalid YAML"}, "401": {"description": "Missing or invalid credentials"}, "403": {"description": "Caller lacks the required role"}, "404": {"description": "Contract or version not found"}, "409": {"description": "Version is not a draft"}}, "security": [{"ApiKeyAuth": []}]}, "delete": {"operationId": "delete_version", "summary": "Delete a draft (owner)", "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "version", "in": "path", "required": true, "schema": {"type": "string"}}], "responses": {"204": {"description": "Deleted"}, "401": {"description": "Missing or invalid credentials"}, "403": {"description": "Caller lacks the required role"}, "404": {"description": "Contract or version not found"}, "409": {"description": "Only draft versions may be deleted"}}, "security": [{"ApiKeyAuth": []}]}}));
     paths.insert("/contracts/{id}/versions/{version}/promote".into(), json!({"post": {"operationId": "promote_version", "summary": "Promote a draft to stable (owner)", "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "version", "in": "path", "required": true, "schema": {"type": "string"}}], "responses": {"200": {"description": "Promoted"}, "401": {"description": "Missing or invalid credentials"}, "403": {"description": "Caller lacks the required role"}, "404": {"description": "Contract or version not found"}, "409": {"description": "Illegal state change, or import still requires review"}, "504": {"description": "Timed out during pool_acquire, lock_wait, or db_statement. Nothing was applied. The error log names the route and the stage."}}, "security": [{"ApiKeyAuth": []}]}}));
@@ -2615,6 +2616,17 @@ mod tests {
     }
 
     #[test]
+    fn openapi_documents_sandbox_key_mint() {
+        let v: Value = serde_json::from_str(&build_openapi()).unwrap();
+        let op = &v["paths"]["/v1/sandbox/key"]["post"];
+        assert!(op.is_object(), "openapi missing /v1/sandbox/key");
+        // Unauthenticated: no `security` requirement, unlike every ApiKeyAuth route.
+        assert!(op.get("security").is_none());
+        assert!(op["responses"]["201"].is_object());
+        assert!(op["responses"]["429"].is_object());
+    }
+
+    #[test]
     fn openapi_documents_quarantine_batch_id() {
         let v: Value = serde_json::from_str(&build_openapi()).unwrap();
         for path in [
@@ -3323,11 +3335,13 @@ metrics: []
     fn validated_key(org_id: Uuid) -> ValidatedKey {
         ValidatedKey {
             api_key_id: Uuid::new_v4(),
-            user_id: Uuid::new_v4(),
+            user_id: Some(Uuid::new_v4()),
             org_id,
             allowed_contract_ids: None,
             rate_limit_rps: None,
             rate_limit_burst: None,
+            plan: "free".to_string(),
+            expires_at: None,
         }
     }
 
