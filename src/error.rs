@@ -211,13 +211,12 @@ pub enum AppError {
     // -----------------------------------------------------------------------
     // Sandbox keys (POST /v1/sandbox/key) — src/sandbox.rs
     // -----------------------------------------------------------------------
-    /// This IP already minted [`crate::plan::SANDBOX_MAX_MINTS_PER_IP_PER_DAY`]
-    /// sandbox keys in the last 24h.  429.  The exact count lives in
-    /// [`crate::plan::SANDBOX_MAX_MINTS_PER_IP_PER_DAY`]; the message is built
-    /// with that constant in `into_response` below rather than interpolated
-    /// here, so this Display impl doesn't depend on another module.
+    /// This IP already minted `max_per_day` sandbox keys in the last 24h.
+    /// 429.  `error.rs` is compiled into both the server binary and the lean
+    /// lib crate (for `demo`/`bench`/etc.), but `plan` is server-only, so the
+    /// cap is carried on the variant instead of read via `crate::plan` here.
     #[error("Sandbox key mint rate limit exceeded for this IP")]
-    SandboxMintRateLimited,
+    SandboxMintRateLimited { max_per_day: i64 },
 
     /// A sandbox key (or its owning org) is past `expires_at`.  401.
     #[error(
@@ -379,11 +378,10 @@ impl IntoResponse for AppError {
                 }));
                 return (StatusCode::SERVICE_UNAVAILABLE, body).into_response();
             }
-            AppError::SandboxMintRateLimited => {
+            AppError::SandboxMintRateLimited { max_per_day } => {
                 let message = format!(
-                    "Maximum {} sandbox keys per IP per 24 hours exceeded. Try again later, or \
-                     sign up for a free permanent key at https://app.datacontractgate.com/auth/signup",
-                    crate::plan::SANDBOX_MAX_MINTS_PER_IP_PER_DAY
+                    "Maximum {max_per_day} sandbox keys per IP per 24 hours exceeded. Try again later, or \
+                     sign up for a free permanent key at https://app.datacontractgate.com/auth/signup"
                 );
                 let body = Json(json!({
                     "error": "sandbox_rate_limited",
@@ -604,14 +602,14 @@ mod tests {
 
     #[tokio::test]
     async fn sandbox_mint_rate_limited_is_429_and_names_the_cap() {
-        let resp = AppError::SandboxMintRateLimited.into_response();
+        let resp = AppError::SandboxMintRateLimited { max_per_day: 3 }.into_response();
         assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
         let bytes = to_bytes(resp.into_body(), 4096).await.unwrap();
         let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(body["error"], "sandbox_rate_limited");
         assert_eq!(body["status"], 429);
         let message = body["message"].as_str().unwrap();
-        assert!(message.contains(&crate::plan::SANDBOX_MAX_MINTS_PER_IP_PER_DAY.to_string()));
+        assert!(message.contains('3'));
         assert!(message.contains("https://app.datacontractgate.com/auth/signup"));
     }
 
@@ -631,17 +629,16 @@ mod tests {
 
     #[tokio::test]
     async fn sandbox_route_forbidden_is_403_with_code() {
-        let resp = AppError::SandboxRouteForbidden("POST /settings/payload-storage is not included".into())
-            .into_response();
+        let resp = AppError::SandboxRouteForbidden(
+            "POST /settings/payload-storage is not included".into(),
+        )
+        .into_response();
         assert_eq!(resp.status(), StatusCode::FORBIDDEN);
         let bytes = to_bytes(resp.into_body(), 4096).await.unwrap();
         let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(body["error"], "sandbox_route_forbidden");
         assert_eq!(body["status"], 403);
-        assert!(body["message"]
-            .as_str()
-            .unwrap()
-            .contains("not included"));
+        assert!(body["message"].as_str().unwrap().contains("not included"));
     }
 }
 

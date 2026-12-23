@@ -42,7 +42,11 @@ pub fn current_day_period_key() -> String {
 fn current_day_start() -> chrono::DateTime<chrono::Utc> {
     use chrono::{TimeZone, Utc};
     let now = Utc::now();
-    Utc.from_utc_datetime(&now.date_naive().and_hms_opt(0, 0, 0).expect("midnight is valid"))
+    Utc.from_utc_datetime(
+        &now.date_naive()
+            .and_hms_opt(0, 0, 0)
+            .expect("midnight is valid"),
+    )
 }
 
 /// Pure check: if `used >= limit`, the org is already at/over cap (next batch blocked).
@@ -144,14 +148,15 @@ async fn enforce_sandbox_daily_limit(
     let period = current_day_period_key();
     let used = match storage::get_monthly_usage_events(pool, org_id, &period).await {
         Ok(Some(n)) => n,
-        Ok(None) => match storage::ensure_monthly_usage(pool, org_id, &period, current_day_start()).await
-        {
-            Ok(u) => u,
-            Err(e) => {
-                tracing::warn!(org_id = %org_id, "sandbox daily usage bootstrap failed, allowing (fail-open): {e:?}");
-                return Ok(());
+        Ok(None) => {
+            match storage::ensure_monthly_usage(pool, org_id, &period, current_day_start()).await {
+                Ok(u) => u,
+                Err(e) => {
+                    tracing::warn!(org_id = %org_id, "sandbox daily usage bootstrap failed, allowing (fail-open): {e:?}");
+                    return Ok(());
+                }
             }
-        },
+        }
         Err(e) => {
             tracing::warn!(org_id = %org_id, "sandbox daily usage lookup failed, allowing (fail-open): {e:?}");
             return Ok(());

@@ -8680,17 +8680,21 @@ mod sandbox_key_tests {
     }
 
     async fn mint(server: &TestServer, ip: &str) -> axum_test::TestResponse {
-        server.post("/v1/sandbox/key").add_header("fly-client-ip", ip).await
+        server
+            .post("/v1/sandbox/key")
+            .add_header("fly-client-ip", ip)
+            .await
     }
 
     /// Expire the org immediately and run the real cleanup function — doubles
     /// as test teardown and as incidental coverage of
     /// `cleanup_expired_sandbox_orgs()`.
     async fn cleanup_org(pool: &sqlx::PgPool, org_id: Uuid) {
-        let _ = sqlx::query("UPDATE orgs SET expires_at = now() - interval '1 second' WHERE id = $1")
-            .bind(org_id)
-            .execute(pool)
-            .await;
+        let _ =
+            sqlx::query("UPDATE orgs SET expires_at = now() - interval '1 second' WHERE id = $1")
+                .bind(org_id)
+                .execute(pool)
+                .await;
         let _ = sqlx::query("SELECT public.cleanup_expired_sandbox_orgs()")
             .execute(pool)
             .await;
@@ -8715,7 +8719,10 @@ mod sandbox_key_tests {
         assert_eq!(body["limits"]["burst"], 5);
         assert_eq!(body["limits"]["events_per_day"], 500);
         assert_eq!(body["limits"]["max_contracts"], 3);
-        assert_eq!(body["claim_url"], "https://app.datacontractgate.com/auth/signup");
+        assert_eq!(
+            body["claim_url"],
+            "https://app.datacontractgate.com/auth/signup"
+        );
         assert!(body["expires_at"].as_str().is_some());
         assert!(!body["allowed_endpoints"].as_array().unwrap().is_empty());
         assert!(body["note"].as_str().unwrap().contains("48h"));
@@ -8734,7 +8741,12 @@ mod sandbox_key_tests {
 
         for i in 0..3 {
             let res = mint(&server, &ip).await;
-            assert_eq!(res.status_code(), StatusCode::CREATED, "mint {i}: {}", res.text());
+            assert_eq!(
+                res.status_code(),
+                StatusCode::CREATED,
+                "mint {i}: {}",
+                res.text()
+            );
             orgs.push(Uuid::parse_str(body_of(&res)["org_id"].as_str().unwrap()).unwrap());
         }
 
@@ -8763,7 +8775,12 @@ mod sandbox_key_tests {
         let pool = pool().await;
         let server = server_for(pool.clone());
         let mint_res = mint(&server, &fresh_ip()).await;
-        assert_eq!(mint_res.status_code(), StatusCode::CREATED, "{}", mint_res.text());
+        assert_eq!(
+            mint_res.status_code(),
+            StatusCode::CREATED,
+            "{}",
+            mint_res.text()
+        );
         let mint_body = body_of(&mint_res);
         let api_key = mint_body["api_key"].as_str().unwrap().to_string();
         let org_id: Uuid = mint_body["org_id"].as_str().unwrap().parse().unwrap();
@@ -8773,15 +8790,28 @@ mod sandbox_key_tests {
             .add_header("x-api-key", &api_key)
             .json(&json!({"name": "sandbox_flow", "yaml_content": YAML}))
             .await;
-        assert_eq!(deploy.status_code(), StatusCode::CREATED, "{}", deploy.text());
-        let contract_id = body_of(&deploy)["contract_id"].as_str().unwrap().to_string();
+        assert_eq!(
+            deploy.status_code(),
+            StatusCode::CREATED,
+            "{}",
+            deploy.text()
+        );
+        let contract_id = body_of(&deploy)["contract_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
 
         let valid_ingest = server
             .post(&format!("/v1/ingest/{contract_id}"))
             .add_header("x-api-key", &api_key)
             .json(&json!({"user_id": "alice"}))
             .await;
-        assert_eq!(valid_ingest.status_code(), StatusCode::OK, "{}", valid_ingest.text());
+        assert_eq!(
+            valid_ingest.status_code(),
+            StatusCode::OK,
+            "{}",
+            valid_ingest.text()
+        );
 
         let invalid_ingest = server
             .post(&format!("/v1/ingest/{contract_id}"))
@@ -8800,7 +8830,12 @@ mod sandbox_key_tests {
             .add_header("x-api-key", &api_key)
             .json(&json!({"user_id": "bob"}))
             .await;
-        assert_eq!(valid_egress.status_code(), StatusCode::OK, "{}", valid_egress.text());
+        assert_eq!(
+            valid_egress.status_code(),
+            StatusCode::OK,
+            "{}",
+            valid_egress.text()
+        );
 
         let invalid_egress = server
             .post(&format!("/egress/{contract_id}?disposition=fail"))
@@ -8814,11 +8849,27 @@ mod sandbox_key_tests {
             invalid_egress.text()
         );
 
-        let quarantine = server.get("/quarantine").add_header("x-api-key", &api_key).await;
-        assert_eq!(quarantine.status_code(), StatusCode::OK, "{}", quarantine.text());
+        let quarantine = server
+            .get("/quarantine")
+            .add_header("x-api-key", &api_key)
+            .await;
+        assert_eq!(
+            quarantine.status_code(),
+            StatusCode::OK,
+            "{}",
+            quarantine.text()
+        );
 
-        let contracts = server.get("/contracts").add_header("x-api-key", &api_key).await;
-        assert_eq!(contracts.status_code(), StatusCode::OK, "{}", contracts.text());
+        let contracts = server
+            .get("/contracts")
+            .add_header("x-api-key", &api_key)
+            .await;
+        assert_eq!(
+            contracts.status_code(),
+            StatusCode::OK,
+            "{}",
+            contracts.text()
+        );
 
         cleanup_org(&pool, org_id).await;
     }
@@ -8840,8 +8891,17 @@ mod sandbox_key_tests {
         ];
         for path in get_cases {
             let res = server.get(path).add_header("x-api-key", &api_key).await;
-            assert_eq!(res.status_code(), StatusCode::FORBIDDEN, "GET {path}: {}", res.text());
-            assert_eq!(body_of(&res)["error"], "sandbox_route_forbidden", "GET {path}");
+            assert_eq!(
+                res.status_code(),
+                StatusCode::FORBIDDEN,
+                "GET {path}: {}",
+                res.text()
+            );
+            assert_eq!(
+                body_of(&res)["error"],
+                "sandbox_route_forbidden",
+                "GET {path}"
+            );
         }
 
         let post_cases = [
@@ -8858,8 +8918,17 @@ mod sandbox_key_tests {
                 .add_header("x-api-key", &api_key)
                 .json(&json!({}))
                 .await;
-            assert_eq!(res.status_code(), StatusCode::FORBIDDEN, "POST {path}: {}", res.text());
-            assert_eq!(body_of(&res)["error"], "sandbox_route_forbidden", "POST {path}");
+            assert_eq!(
+                res.status_code(),
+                StatusCode::FORBIDDEN,
+                "POST {path}: {}",
+                res.text()
+            );
+            assert_eq!(
+                body_of(&res)["error"],
+                "sandbox_route_forbidden",
+                "POST {path}"
+            );
         }
 
         cleanup_org(&pool, org_id).await;
@@ -8882,7 +8951,12 @@ mod sandbox_key_tests {
             .unwrap();
 
         let res = server.get("/me").add_header("x-api-key", &api_key).await;
-        assert_eq!(res.status_code(), StatusCode::UNAUTHORIZED, "{}", res.text());
+        assert_eq!(
+            res.status_code(),
+            StatusCode::UNAUTHORIZED,
+            "{}",
+            res.text()
+        );
         assert_eq!(body_of(&res)["error"], "sandbox_key_expired");
 
         cleanup_org(&pool, org_id).await;
@@ -8907,7 +8981,12 @@ mod sandbox_key_tests {
                 .add_header("x-api-key", &api_key)
                 .json(&json!({"name": format!("sbx_limit_{i}"), "yaml_content": yaml}))
                 .await;
-            assert_eq!(res.status_code(), StatusCode::CREATED, "contract {i}: {}", res.text());
+            assert_eq!(
+                res.status_code(),
+                StatusCode::CREATED,
+                "contract {i}: {}",
+                res.text()
+            );
         }
 
         let yaml4 = "version: \"1.0\"\nname: \"sbx_limit_3\"\nontology:\n  entities:\n    - name: id\n      type: string\n      required: true\nglossary: []\nmetrics: []\n";
@@ -8943,8 +9022,16 @@ mod sandbox_key_tests {
             .add_header("x-api-key", &api_key)
             .json(&json!({"name": "sandbox_flow", "yaml_content": YAML}))
             .await;
-        assert_eq!(deploy.status_code(), StatusCode::CREATED, "{}", deploy.text());
-        let contract_id = body_of(&deploy)["contract_id"].as_str().unwrap().to_string();
+        assert_eq!(
+            deploy.status_code(),
+            StatusCode::CREATED,
+            "{}",
+            deploy.text()
+        );
+        let contract_id = body_of(&deploy)["contract_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
 
         // Seed the daily counter straight to the cap instead of sending 500
         // real requests.
@@ -8964,7 +9051,12 @@ mod sandbox_key_tests {
             .add_header("x-api-key", &api_key)
             .json(&json!({"user_id": "alice"}))
             .await;
-        assert_eq!(res.status_code(), StatusCode::TOO_MANY_REQUESTS, "{}", res.text());
+        assert_eq!(
+            res.status_code(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "{}",
+            res.text()
+        );
         let body = body_of(&res);
         assert_eq!(body["plan"], "sandbox");
         assert_eq!(body["limit"], 500);

@@ -101,7 +101,9 @@ fn ip_salt() -> String {
 }
 
 fn hash_ip(ip_label: &str) -> String {
-    hex::encode(Sha256::digest(format!("{}{ip_label}", ip_salt()).as_bytes()))
+    hex::encode(Sha256::digest(
+        format!("{}{ip_label}", ip_salt()).as_bytes(),
+    ))
 }
 
 /// `POST /v1/sandbox/key`. No API key required.
@@ -121,11 +123,7 @@ pub async fn mint_sandbox_key_handler(
 
     let ip_hash = hash_ip(&crate::client_ip_label(&headers));
 
-    let mut tx = state
-        .db
-        .begin()
-        .await
-        .db_op("sandbox_mint:begin")?;
+    let mut tx = state.db.begin().await.db_op("sandbox_mint:begin")?;
 
     // Serialize concurrent mints from the same IP so the count-then-insert
     // below can't race past the cap. Different IPs take different lock keys
@@ -147,7 +145,9 @@ pub async fn mint_sandbox_key_handler(
 
     if recent >= crate::plan::SANDBOX_MAX_MINTS_PER_IP_PER_DAY {
         // tx is dropped (and rolled back) here without committing.
-        return Err(crate::error::AppError::SandboxMintRateLimited);
+        return Err(crate::error::AppError::SandboxMintRateLimited {
+            max_per_day: crate::plan::SANDBOX_MAX_MINTS_PER_IP_PER_DAY,
+        });
     }
 
     let org_id = Uuid::new_v4();
@@ -280,7 +280,9 @@ pub fn spawn_cleanup_task(pool: sqlx::PgPool) {
                     tracing::info!(orgs_deleted = n, "sandbox cleanup: expired orgs removed")
                 }
                 Ok(_) => {}
-                Err(e) => tracing::warn!("sandbox cleanup: cleanup_expired_sandbox_orgs failed: {e}"),
+                Err(e) => {
+                    tracing::warn!("sandbox cleanup: cleanup_expired_sandbox_orgs failed: {e}")
+                }
             }
             match sqlx::query_scalar::<_, i32>("SELECT public.purge_expired_sandbox_key_mints()")
                 .fetch_one(&pool)
