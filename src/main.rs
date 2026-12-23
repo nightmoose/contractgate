@@ -102,6 +102,7 @@ mod replay;
 mod report;
 mod request_limits;
 mod request_log;
+mod sandbox;
 mod scaffold_handler;
 mod scorecard;
 mod security_headers;
@@ -1805,7 +1806,9 @@ async fn require_api_key(
                     // in audit logs — it must not double as a rate-limit key or
                     // every dashboard user shares one global bucket.
                     let outcome = state.rate_limiter.check(
-                        validated.user_id, // real Supabase user UUID
+                        // real Supabase user UUID; jwt_auth always sets this for a
+                        // session key, so the fallback is unreachable in practice.
+                        validated.user_id.unwrap_or(validated.api_key_id),
                         Some(500),
                         Some(2_000),
                     );
@@ -1863,6 +1866,25 @@ async fn require_api_key(
             .validate(&provided, &state.db, state.self_hosted)
             .await
         {
+            // Sandbox keys (migration 062) carry an expiry; every other key's
+            // `expires_at` is None and this is always false for them.
+            if validated.is_expired() {
+                tracing::debug!(api_key_id = %validated.api_key_id, "sandbox key expired");
+                return Err(error::AppError::SandboxKeyExpired);
+            }
+            // Deny-by-default route allowlist for sandbox keys only — every
+            // other key (and every JWT session) is unaffected.
+            if validated.is_sandbox()
+                && !sandbox::sandbox_route_allowed(request.method(), request.uri().path())
+            {
+                return Err(error::AppError::SandboxRouteForbidden(format!(
+                    "Sandbox keys may only call a small allowlist of endpoints; {} {} is not \
+                     included. Sign up for a free permanent key at \
+                     https://app.datacontractgate.com/auth/signup.",
+                    request.method(),
+                    request.uri().path()
+                )));
+            }
             // P1-1: rate-limit DB-backed keys using per-key overrides.
             let outcome = state.rate_limiter.check(
                 validated.api_key_id,
@@ -2257,6 +2279,15 @@ fn build_router(state: Arc<AppState>) -> Router {
     // The public router is assembled above. Merge the playground after so the
     // route table in this function stays the source the OpenAPI check reads.
     let public = public.merge(public_playground);
+
+    // POST /v1/sandbox/key — zero-signup trial key (migration 062). No API
+    // key. The DB-backed per-IP mint cap in src/sandbox.rs is the abuse
+    // guard, not an in-memory limiter; body cap is small since the only
+    // accepted field is an optional label.
+    let sandbox_key_mint = Router::new()
+        .route("/v1/sandbox/key", post(sandbox::mint_sandbox_key_handler))
+        .layer(tower_http::limit::RequestBodyLimitLayer::new(4 * 1024));
+    let public = public.merge(sandbox_key_mint);
 
     // Protected routes — require x-api-key header
     let protected = Router::new()
@@ -2900,6 +2931,12 @@ async fn main() -> anyhow::Result<()> {
     // (repairs fire-and-forget under-count; never lowers a counter).
     metering::spawn_usage_reconcile_task(state.db.clone());
     tracing::info!("usage reconcile background task spawned");
+
+    // Migration 062: hard-delete expired sandbox orgs (and purge old
+    // sandbox_key_mints rows) every 15 minutes. Belt-and-braces with the
+    // pg_cron hooks in that migration.
+    sandbox::spawn_cleanup_task(state.db.clone());
+    tracing::info!("sandbox cleanup background task spawned");
 
     let app = build_router(Arc::clone(&state));
 

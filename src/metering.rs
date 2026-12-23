@@ -30,6 +30,25 @@ pub fn current_month_start() -> chrono::DateTime<chrono::Utc> {
         .expect("first of month at midnight is always a valid UTC instant")
 }
 
+/// UTC calendar day key: `YYYY-MM-DD`. Used only for the Sandbox plan's daily
+/// event cap (migration 062) — a 10-char key can never collide with the 7-char
+/// `YYYY-MM` monthly key, so both share `org_monthly_usage` (keyed on the
+/// `period` text column) without a dedicated table.
+pub fn current_day_period_key() -> String {
+    chrono::Utc::now().format("%Y-%m-%d").to_string()
+}
+
+/// First instant of the current UTC calendar day.
+fn current_day_start() -> chrono::DateTime<chrono::Utc> {
+    use chrono::{TimeZone, Utc};
+    let now = Utc::now();
+    Utc.from_utc_datetime(
+        &now.date_naive()
+            .and_hms_opt(0, 0, 0)
+            .expect("midnight is valid"),
+    )
+}
+
 /// Pure check: if `used >= limit`, the org is already at/over cap (next batch blocked).
 /// A batch that *crosses* the cap while `used < limit` is still allowed once.
 #[inline]
@@ -78,6 +97,14 @@ pub async fn enforce_plan_limit(
     let Some(plan) = plan_opt else {
         return Ok(());
     };
+
+    // Sandbox orgs (migration 062) live at most 48h, so "per day" is the
+    // binding cap, not "per month" — checked in addition to the monthly cap
+    // below (whose 100k-fallback a sandbox org would never reach in 48h).
+    if crate::plan::is_sandbox_plan(&plan) {
+        enforce_sandbox_daily_limit(pool, org_id, &plan).await?;
+    }
+
     let Some(limit) = monthly_event_limit(&plan) else {
         return Ok(()); // Enterprise / unlimited
     };
@@ -107,6 +134,73 @@ pub async fn enforce_plan_limit(
         });
     }
     Ok(())
+}
+
+/// [`crate::plan::SANDBOX_DAILY_EVENT_LIMIT`] events/UTC-day for a sandbox
+/// org. Reuses `org_monthly_usage` with [`current_day_period_key`] instead of
+/// [`current_period_key`] — same fail-open posture as the monthly check
+/// above: a lookup/bootstrap error logs and allows rather than 500s.
+async fn enforce_sandbox_daily_limit(
+    pool: &PgPool,
+    org_id: Uuid,
+    plan: &str,
+) -> Result<(), AppError> {
+    let period = current_day_period_key();
+    let used = match storage::get_monthly_usage_events(pool, org_id, &period).await {
+        Ok(Some(n)) => n,
+        Ok(None) => {
+            match storage::ensure_monthly_usage(pool, org_id, &period, current_day_start()).await {
+                Ok(u) => u,
+                Err(e) => {
+                    tracing::warn!(org_id = %org_id, "sandbox daily usage bootstrap failed, allowing (fail-open): {e:?}");
+                    return Ok(());
+                }
+            }
+        }
+        Err(e) => {
+            tracing::warn!(org_id = %org_id, "sandbox daily usage lookup failed, allowing (fail-open): {e:?}");
+            return Ok(());
+        }
+    };
+    if is_at_or_over_cap(used, Some(crate::plan::SANDBOX_DAILY_EVENT_LIMIT)) {
+        return Err(AppError::PlanLimitExceeded {
+            plan: plan.to_string(),
+            limit: crate::plan::SANDBOX_DAILY_EVENT_LIMIT,
+            used,
+            period,
+        });
+    }
+    Ok(())
+}
+
+/// Bump the sandbox daily counter for `org_id` by `delta`, a no-op for every
+/// non-sandbox org. One extra indexed-PK-scoped statement per batch,
+/// unconditional but cheap (the `WHERE plan = 'sandbox'` subquery matches
+/// nothing for the overwhelming majority of orgs) — keeps
+/// [`record_batch_usage_blocking`]'s call sites unchanged for every plan.
+async fn record_sandbox_daily_usage(pool: &PgPool, org_id: Uuid, delta: i64) {
+    if delta <= 0 {
+        return;
+    }
+    let period = current_day_period_key();
+    if let Err(e) = sqlx::query(
+        r#"
+        INSERT INTO org_monthly_usage (org_id, period, events)
+        SELECT $1::uuid, $2::text, $3::bigint FROM public.orgs WHERE id = $1 AND plan = $4::text
+        ON CONFLICT (org_id, period) DO UPDATE
+          SET events = org_monthly_usage.events + EXCLUDED.events,
+              updated_at = now()
+        "#,
+    )
+    .bind(org_id)
+    .bind(&period)
+    .bind(delta)
+    .bind(crate::plan::SANDBOX_PLAN)
+    .execute(pool)
+    .await
+    {
+        tracing::warn!(org_id = %org_id, "sandbox daily usage increment failed: {e:?}");
+    }
 }
 
 /// Schedule a fire-and-forget counter increment for this batch (own spawn).
@@ -147,6 +241,7 @@ pub async fn record_batch_usage_blocking(pool: &PgPool, org_id: Option<Uuid>, ev
             "RFC-083: failed to increment org_monthly_usage: {e:?}"
         );
     }
+    record_sandbox_daily_usage(pool, org_id, delta).await;
 }
 
 /// One-shot reconcile: raise counters that drifted below `audit_log` truth.
@@ -229,5 +324,15 @@ mod tests {
         assert!(y.parse::<u16>().is_ok());
         let month: u8 = m.parse().unwrap();
         assert!((1..=12).contains(&month));
+    }
+
+    #[test]
+    fn day_period_key_cannot_collide_with_the_monthly_key() {
+        let day = current_day_period_key();
+        let month = current_period_key();
+        assert_eq!(day.len(), 10, "YYYY-MM-DD");
+        assert_eq!(month.len(), 7, "YYYY-MM");
+        assert_ne!(day.len(), month.len());
+        assert!(day.starts_with(&month), "day key extends the month key");
     }
 }
