@@ -8688,16 +8688,31 @@ mod sandbox_key_tests {
 
     /// Expire the org immediately and run the real cleanup function — doubles
     /// as test teardown and as incidental coverage of
-    /// `cleanup_expired_sandbox_orgs()`.
+    /// `cleanup_expired_sandbox_orgs()`. Asserts the org is actually gone
+    /// afterwards (not just that the call didn't error) so every test that
+    /// deploys a contract under a sandbox key — which gets a `stable`
+    /// `contract_versions` row straight away — doubles as a regression test
+    /// for the "only draft versions may be deleted" cleanup bug fixed in
+    /// migration 063.
     async fn cleanup_org(pool: &sqlx::PgPool, org_id: Uuid) {
-        let _ =
-            sqlx::query("UPDATE orgs SET expires_at = now() - interval '1 second' WHERE id = $1")
-                .bind(org_id)
-                .execute(pool)
-                .await;
-        let _ = sqlx::query("SELECT public.cleanup_expired_sandbox_orgs()")
+        sqlx::query("UPDATE orgs SET expires_at = now() - interval '1 second' WHERE id = $1")
+            .bind(org_id)
             .execute(pool)
-            .await;
+            .await
+            .unwrap();
+        sqlx::query("SELECT public.cleanup_expired_sandbox_orgs()")
+            .execute(pool)
+            .await
+            .unwrap();
+        let still_there: Option<Uuid> = sqlx::query_scalar("SELECT id FROM orgs WHERE id = $1")
+            .bind(org_id)
+            .fetch_optional(pool)
+            .await
+            .unwrap();
+        assert!(
+            still_there.is_none(),
+            "cleanup_expired_sandbox_orgs() did not delete org {org_id}"
+        );
     }
 
     const YAML: &str = "version: \"1.0\"\nname: \"sandbox_flow\"\nontology:\n  entities:\n    - name: user_id\n      type: string\n      required: true\nglossary: []\nmetrics: []\n";
@@ -9101,5 +9116,75 @@ mod sandbox_key_tests {
             .await
             .unwrap();
         assert!(still_there.is_none(), "expired sandbox org must be gone");
+    }
+
+    /// Regression test for the bug fixed in migration 063:
+    /// `POST /contracts/deploy` inserts `contract_versions` with
+    /// `state = 'stable'` directly (sandbox contracts are never `draft`), and
+    /// the `contract_versions_deletable_draft_only` trigger used to reject
+    /// deleting any non-draft row — including, via `ON DELETE CASCADE` from
+    /// `contracts`, one belonging to an expired sandbox org — which aborted
+    /// `cleanup_expired_sandbox_orgs()` entirely. A sandbox org that deployed
+    /// a contract must still be fully removable.
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Postgres migrated through 063"]
+    async fn cleanup_removes_expired_sandbox_org_with_deployed_stable_contract() {
+        let pool = pool().await;
+        let org_id = Uuid::new_v4();
+        let contract_id = Uuid::new_v4();
+        let version_id = Uuid::new_v4();
+
+        sqlx::query(
+            "INSERT INTO orgs (id, name, slug, plan, expires_at) \
+             VALUES ($1, 'cleanup stable test', $2, 'sandbox', now() - interval '1 minute')",
+        )
+        .bind(org_id)
+        .bind(format!("cleanup-stable-{}", org_id.simple()))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO contracts (id, org_id, name) VALUES ($1, $2, 'sbx-contract')")
+            .bind(contract_id)
+            .bind(org_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO contract_versions \
+                 (id, contract_id, version, state, yaml_content, created_at, promoted_at) \
+             VALUES ($1, $2, '1.0.0', 'stable', 'version: \"1.0\"', now(), now())",
+        )
+        .bind(version_id)
+        .bind(contract_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let deleted: i32 = sqlx::query_scalar("SELECT public.cleanup_expired_sandbox_orgs()")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert!(deleted >= 1);
+
+        let org_gone: Option<Uuid> = sqlx::query_scalar("SELECT id FROM orgs WHERE id = $1")
+            .bind(org_id)
+            .fetch_optional(&pool)
+            .await
+            .unwrap();
+        assert!(
+            org_gone.is_none(),
+            "expired sandbox org with a deployed stable contract must be gone"
+        );
+
+        let version_gone: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM contract_versions WHERE id = $1")
+                .bind(version_id)
+                .fetch_optional(&pool)
+                .await
+                .unwrap();
+        assert!(
+            version_gone.is_none(),
+            "stable contract_versions row must be deleted along with the sandbox org"
+        );
     }
 }
