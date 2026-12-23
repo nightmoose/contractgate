@@ -25,7 +25,7 @@ use axum::{
     Json,
 };
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use std::time::Duration;
@@ -54,16 +54,6 @@ const ALLOWED_ENDPOINTS: &[&str] = &[
     "GET /quarantine/replay-history",
     "GET /me",
 ];
-
-/// Optional request body. Every field is optional, and an empty body (or one
-/// with no `Content-Type`) is fine — `label` only affects the org's display
-/// name.
-#[derive(Debug, Default, Deserialize)]
-struct MintRequest {
-    #[serde(default)]
-    #[allow(dead_code)] // accepted, not currently surfaced back to the caller
-    label: Option<String>,
-}
 
 #[derive(Debug, Serialize)]
 struct SandboxLimits {
@@ -107,20 +97,14 @@ fn hash_ip(ip_label: &str) -> String {
 }
 
 /// `POST /v1/sandbox/key`. No API key required.
+///
+/// No body extractor: an axum handler with no body parameter accepts any
+/// request body (empty, `{}`, or otherwise) without reading or deserializing
+/// it, so untrusted input never reaches `serde_json`.
 pub async fn mint_sandbox_key_handler(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    body: axum::body::Bytes,
 ) -> AppResult<axum::response::Response> {
-    // Best-effort parse: `{}`, a missing Content-Type, and an empty body are
-    // all accepted — a malformed body just falls back to no label, it never
-    // fails the request.
-    let _req: MintRequest = if body.is_empty() {
-        MintRequest::default()
-    } else {
-        serde_json::from_slice(&body).unwrap_or_default()
-    };
-
     let ip_hash = hash_ip(&crate::client_ip_label(&headers));
 
     let mut tx = state.db.begin().await.db_op("sandbox_mint:begin")?;
@@ -431,14 +415,6 @@ mod tests {
                 "{good} must still be allowed: valid UUID contract id"
             );
         }
-    }
-
-    #[test]
-    fn mint_request_accepts_empty_or_absent_label() {
-        let empty: MintRequest = serde_json::from_str("{}").unwrap();
-        assert!(empty.label.is_none());
-        let labeled: MintRequest = serde_json::from_str(r#"{"label":"ci-run-42"}"#).unwrap();
-        assert_eq!(labeled.label.as_deref(), Some("ci-run-42"));
     }
 
     #[test]

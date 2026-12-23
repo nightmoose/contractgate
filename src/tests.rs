@@ -8712,7 +8712,7 @@ mod sandbox_key_tests {
         let body = body_of(&res);
 
         let api_key = body["api_key"].as_str().expect("api_key");
-        assert!(api_key.starts_with("cg_live_"), "{api_key}");
+        assert!(api_key.starts_with("cg_live_"), "len={}", api_key.len());
         assert_eq!(api_key.len(), 56, "cg_live_ + 48 hex chars");
         assert_eq!(body["plan"], "sandbox");
         assert_eq!(body["limits"]["requests_per_second"], 2);
