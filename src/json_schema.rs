@@ -329,6 +329,30 @@ fn check_keywords(obj: &Map<String, Value>, pointer: &str, ctx: &mut Ctx) {
     reject_unrecognized_keywords(obj, pointer, ctx);
 }
 
+/// Reject any key on this node outside `allowed` (always on the allowlist:
+/// pure annotations) — used wherever a node resolves entirely through a
+/// `$ref`/`allOf` idiom and never reaches [`build_field_from_type`]. Those
+/// idioms' own validation keywords (`type`, `pattern`, `enum`, `minimum`,
+/// ...) are already on [`ALLOWED_SCHEMA_KEYS`] and so pass `check_keywords`
+/// without complaint, but a sibling like `pattern` next to `$ref` is never
+/// actually read — silently dropping it would convert a schema into a
+/// contract weaker than what it declares, so it must be rejected instead.
+fn check_sibling_keywords(obj: &Map<String, Value>, pointer: &str, ctx: &mut Ctx, allowed: &[&str]) {
+    for key in obj.keys() {
+        if allowed.contains(&key.as_str()) || ANNOTATION_KEYS.contains(&key.as_str()) {
+            continue;
+        }
+        ctx.reject(
+            &format!("{pointer}/{key}"),
+            format!(
+                "`{key}` alongside `{}` is not supported in v1; this keyword would be silently \
+                 dropped since the schema resolves entirely through the reference",
+                allowed[0]
+            ),
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
@@ -571,18 +595,23 @@ fn resolve_object_schema(
     check_keywords(obj, pointer, ctx);
 
     // --- $ref (and the single-entry allOf-wraps-a-ref idiom) ---
-    if let Some(ref_val) = obj.get("$ref") {
+    if obj.contains_key("$ref") {
+        check_sibling_keywords(obj, pointer, ctx, &["$ref", "$anchor"]);
+        let ref_val = obj.get("$ref").unwrap();
         return resolve_ref_field(name, ref_val, required, pointer, depth, ctx);
     }
     if let Some(Value::Array(items)) = obj.get("allOf") {
         if items.len() == 1 {
             if let Some(inner) = items[0].as_object() {
                 if inner.contains_key("$ref") {
+                    check_sibling_keywords(obj, pointer, ctx, &["allOf", "$anchor"]);
+                    let inner_pointer = format!("{pointer}/allOf/0");
+                    check_sibling_keywords(inner, &inner_pointer, ctx, &["$ref", "$anchor"]);
                     return resolve_ref_field(
                         name,
                         inner.get("$ref").unwrap(),
                         required,
-                        &format!("{pointer}/allOf/0"),
+                        &inner_pointer,
                         depth,
                         ctx,
                     );
@@ -1321,6 +1350,118 @@ mod tests {
             }
             other => panic!("expected Unsupported, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn ref_with_pattern_sibling_is_rejected() {
+        let err = convert_err(json!({
+            "type": "object",
+            "$defs": {"Str": {"type": "string"}},
+            "properties": {
+                "code": {"$ref": "#/$defs/Str", "pattern": "^[A-Za-z]{1,10}$"}
+            }
+        }));
+        match err {
+            ConvertError::Unsupported(items) => {
+                assert!(
+                    items.iter().any(|u| u.pointer == "/properties/code/pattern"),
+                    "expected a rejection pointing at /properties/code/pattern, got {items:?}"
+                );
+            }
+            other => panic!("expected Unsupported, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ref_with_enum_sibling_is_rejected() {
+        let err = convert_err(json!({
+            "type": "object",
+            "$defs": {"Str": {"type": "string"}},
+            "properties": {
+                "status": {"$ref": "#/$defs/Str", "enum": ["a", "b"]}
+            }
+        }));
+        match err {
+            ConvertError::Unsupported(items) => {
+                assert!(
+                    items.iter().any(|u| u.pointer == "/properties/status/enum"),
+                    "expected a rejection pointing at /properties/status/enum, got {items:?}"
+                );
+            }
+            other => panic!("expected Unsupported, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ref_with_minimum_sibling_is_rejected() {
+        let err = convert_err(json!({
+            "type": "object",
+            "$defs": {"Num": {"type": "integer"}},
+            "properties": {
+                "count": {"$ref": "#/$defs/Num", "minimum": 1}
+            }
+        }));
+        match err {
+            ConvertError::Unsupported(items) => {
+                assert!(
+                    items.iter().any(|u| u.pointer == "/properties/count/minimum"),
+                    "expected a rejection pointing at /properties/count/minimum, got {items:?}"
+                );
+            }
+            other => panic!("expected Unsupported, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn allof_ref_idiom_with_sibling_constraint_is_rejected() {
+        let err = convert_err(json!({
+            "type": "object",
+            "$defs": {"Id": {"type": "string"}},
+            "properties": {
+                "id": {"allOf": [{"$ref": "#/$defs/Id"}], "minLength": 3}
+            }
+        }));
+        match err {
+            ConvertError::Unsupported(items) => {
+                assert!(
+                    items.iter().any(|u| u.pointer == "/properties/id/minLength"),
+                    "expected a rejection pointing at /properties/id/minLength, got {items:?}"
+                );
+            }
+            other => panic!("expected Unsupported, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn allof_ref_idiom_with_inner_sibling_constraint_is_rejected() {
+        let err = convert_err(json!({
+            "type": "object",
+            "$defs": {"Id": {"type": "string"}},
+            "properties": {
+                "id": {"allOf": [{"$ref": "#/$defs/Id", "pattern": "^[0-9]+$"}]}
+            }
+        }));
+        match err {
+            ConvertError::Unsupported(items) => {
+                assert!(
+                    items.iter().any(|u| u.pointer == "/properties/id/allOf/0/pattern"),
+                    "expected a rejection pointing at /properties/id/allOf/0/pattern, got {items:?}"
+                );
+            }
+            other => panic!("expected Unsupported, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ref_with_description_is_still_accepted() {
+        let (c, _) = convert_ok(json!({
+            "type": "object",
+            "$defs": {"Id": {"type": "string"}},
+            "properties": {
+                "id": {"$ref": "#/$defs/Id", "description": "the id"}
+            }
+        }));
+        assert_eq!(field(&c, "id").field_type, FieldType::String);
     }
 
     #[test]
