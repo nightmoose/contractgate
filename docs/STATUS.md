@@ -124,6 +124,7 @@ them by name only.
 | 122 | [Semantic contract search (prototype)](rfcs/122-semantic-contract-search.md) | Enabled on staging and prod (paid plans) |
 | 123 | [AISchemaGate streaming validation](rfcs/123-aisg-streaming-validation.md) | Accepted |
 | 124 | [Signup key bootstrap](rfcs/124-signup-key-bootstrap.md) | Shipped |
+| 125 | [Bearer API key](rfcs/125-bearer-api-key.md) | Shipped |
 
 ---
 
@@ -140,6 +141,8 @@ them by name only.
 | **Superseded** | Replaced by a later RFC listed in the notes column; kept for design context. |
 
 ---
+
+*2026-12-30: RFC-125: `require_api_key` now accepts a `cg_live_…` / `cg_test_…` API key sent as `Authorization: Bearer <key>`, merged with `x-api-key` before validation so both spellings share the same cache, expiry, sandbox allowlist, rate limit, `allowed_contract_ids` restriction and auth-failure limiting. Both headers present with different keys return 400; a Bearer key that fails validation returns 401 like a bad `x-api-key`, never falling through to JWT verification or the dev-mode no-auth bypass. `request_log::key_prefix_from_headers` logs the same 12-character prefix regardless of which header carried the key. `AppError::ApiKeyInBearer` is removed (no longer accurate). Dashboard Supabase JWT handling is unchanged. No migration. See `docs/rfcs/125-bearer-api-key.md`.*
 
 *2026-12-30: RFC-124: a new user's first authenticated dashboard view auto-issues a permanent API key (one per org, owners only, orgs created on or after `2026-12-31T00:00:00Z`, skipping sandbox orgs and any org with an existing key) and shows it once with a copyable terminal script that deploys a starter contract and makes one `dry_run=true` call to `/v1/ingest` (DataContractGate) or `/egress` (AISchemaGate) against the dashboard's own `NEXT_PUBLIC_API_URL`. `public.bootstrap_signup_key()` (migration `064_signup_key_bootstrap.sql`) issues or, on explicit request, replaces the key atomically under an advisory lock; a missing migration degrades to `{ issued: false }` rather than breaking sign-in. Kill switch `AUTO_SIGNUP_KEY_ENABLED=false`, default on. See `docs/rfcs/124-signup-key-bootstrap.md`.*
 

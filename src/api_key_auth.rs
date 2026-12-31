@@ -401,6 +401,15 @@ async fn verify_against_db(
     }))
 }
 
+/// `true` when `raw` has the shape of a DataContractGate API key
+/// (`cg_live_…` / `cg_test_…`), regardless of whether it turns out to be
+/// valid. Used to route a Bearer-slot credential into this module's
+/// validation instead of JWT verification (RFC-125), and to decide whether a
+/// header value is safe to prefix for `api_request_log` / tracing.
+pub fn looks_like_api_key(raw: &str) -> bool {
+    raw.starts_with("cg_live_") || raw.starts_with("cg_test_")
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -487,6 +496,32 @@ mod tests {
         let mut key = dummy_key();
         key.allowed_contract_ids = Some(vec![Uuid::new_v4()]);
         assert!(!key.permits_contract(Uuid::new_v4()));
+    }
+
+    // -----------------------------------------------------------------------
+    // RFC-125: Bearer-slot shape detection
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn looks_like_api_key_accepts_live_and_test_prefixes() {
+        assert!(looks_like_api_key(
+            "cg_live_abcdef123456789012345678901234567890123456789012"
+        ));
+        assert!(looks_like_api_key("cg_test_0011223344"));
+        // Shape only — validity (length, hex, hash) is checked later by
+        // `verify_against_db`; this predicate must not reject a short or
+        // malformed value with the right prefix.
+        assert!(looks_like_api_key("cg_live_"));
+    }
+
+    #[test]
+    fn looks_like_api_key_rejects_jwts_and_near_misses() {
+        assert!(!looks_like_api_key(
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.abc"
+        ));
+        assert!(!looks_like_api_key("cg_live")); // missing the trailing underscore
+        assert!(!looks_like_api_key("cg_"));
+        assert!(!looks_like_api_key(""));
     }
 
     // -----------------------------------------------------------------------

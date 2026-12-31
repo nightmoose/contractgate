@@ -453,6 +453,9 @@ jobs:
       - name: Idempotency per-tenant uniqueness
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/sql/idempotency_per_tenant.sql
 
+      - name: Self-delete removes stable contract versions
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/sql/self_delete_stable_contracts.sql
+
       - name: Assert migration sentinels (027 schema object + total count)
         run: |
           # Sentinel A — migration 026 (plan_tier): verify the orgs_plan_valid
@@ -815,6 +818,25 @@ jobs:
             exit 1
           fi
           echo "Sentinel A14 OK: signup_key_onboarding RLS + bootstrap_signup_key is service-role only (migration 064)."
+
+          # Sentinel A15 — migration 065: delete_user_account and
+          # delete_solo_orgs_for_user must remain service-role only. The fix
+          # for self-delete-on-stable-contracts adds a transaction-scoped
+          # GUC, not a new grant — anon/authenticated must still have no
+          # direct path to either function (or to marking an org for the
+          # contract_versions_delete_guard() exception).
+          SELF_DELETE_OK=$(psql "$DATABASE_URL" -Atc \
+            "SELECT has_function_privilege('service_role', 'public.delete_user_account(uuid)', 'EXECUTE')
+                AND NOT has_function_privilege('authenticated', 'public.delete_user_account(uuid)', 'EXECUTE')
+                AND NOT has_function_privilege('anon', 'public.delete_user_account(uuid)', 'EXECUTE')
+                AND has_function_privilege('service_role', 'public.delete_solo_orgs_for_user(uuid)', 'EXECUTE')
+                AND NOT has_function_privilege('authenticated', 'public.delete_solo_orgs_for_user(uuid)', 'EXECUTE')
+                AND NOT has_function_privilege('anon', 'public.delete_solo_orgs_for_user(uuid)', 'EXECUTE')")
+          if [[ "$SELF_DELETE_OK" != "t" ]]; then
+            echo "::error::Migration 065 sentinel failed — delete_user_account / delete_solo_orgs_for_user missing or reachable by anon/authenticated."
+            exit 1
+          fi
+          echo "Sentinel A15 OK: delete_user_account and delete_solo_orgs_for_user stay service-role only (migration 065)."
 
           # Sentinel B (file count) was removed 2026-08-07. It required a manual
           # bump per migration and asserted nothing about the database — a file
