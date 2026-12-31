@@ -2440,6 +2440,8 @@ fn numeric_template(path: &str, min: Option<f64>, max: Option<f64>) -> FieldDefi
 
 fn string_template(path: &str) -> FieldDefinition {
     FieldDefinition {
+        nullable: false,
+        strict_object: false,
         distribution: None,
         name: path.to_string(),
         field_type: FieldType::String,

@@ -379,6 +379,8 @@ mod tests {
             ontology: Ontology {
                 entities: vec![
                     FieldDefinition {
+                        nullable: false,
+                        strict_object: false,
                         distribution: None,
                         name: "user_id".into(),
                         field_type: FieldType::String,
@@ -395,6 +397,8 @@ mod tests {
                         format: None,
                     },
                     FieldDefinition {
+                        nullable: false,
+                        strict_object: false,
                         distribution: None,
                         name: "amount".into(),
                         field_type: FieldType::Float,

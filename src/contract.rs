@@ -348,6 +348,24 @@ pub struct FieldDefinition {
     /// `synth` reads it: validation ignores it. Omitted from YAML when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub distribution: Option<Distribution>,
+    /// When `true`, a JSON `null` is accepted for this field regardless of
+    /// `field_type` — the per-field analogue of JSON Schema
+    /// `anyOf: [{type: ...}, {type: "null"}]` / `type: [..., "null"]`. A
+    /// `null` on a `required` field still counts as present (use `required:
+    /// false` to allow omission too). Default `false` preserves the
+    /// pre-existing behavior where a typed field rejects `null`. Omitted
+    /// from YAML when unset so older contracts are unaffected.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub nullable: bool,
+    /// When `true` and `field_type == Object`, reject any key on this nested
+    /// object that is not declared in `properties` — the per-field
+    /// analogue of JSON Schema `additionalProperties: false` on a nested
+    /// object. Unlike the contract-wide `compliance_mode` (which only
+    /// checks top-level keys), this lets a single nested object be closed
+    /// while siblings stay open. Default `false`. Omitted from YAML when
+    /// unset.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub strict_object: bool,
 }
 
 /// How `synth` draws values for a numeric field. Values are always kept
@@ -1206,8 +1224,23 @@ pub struct NameHistoryEntry {
 pub struct DeployContractRequest {
     /// Contract name — matches `Contract.name` in the YAML.
     pub name: String,
-    /// Raw YAML.  Parsed server-side; version extracted from the YAML itself.
-    pub yaml_content: String,
+    /// Raw YAML (native, ODCS, or a plain JSON Schema — auto-detected).
+    /// Mutually exclusive with `json_schema`; exactly one must be set.
+    /// Parsed server-side; version extracted from the YAML itself.
+    #[serde(default)]
+    pub yaml_content: Option<String>,
+    /// A standalone JSON Schema object, converted to native YAML before
+    /// storage. Mutually exclusive with `yaml_content`. A JSON Schema root
+    /// has no `name`/`version` of its own, so this request's `name` (and
+    /// the optional `version` below) fill those in.
+    #[serde(default)]
+    pub json_schema: Option<serde_json::Value>,
+    /// Version string for a `json_schema` deploy. Ignored for
+    /// `yaml_content` (whose own `version:` field is authoritative).
+    /// Defaults to `"1.0"`. Not auto-bumped — a redeploy under the same
+    /// name and version is a conflict like any other deploy.
+    #[serde(default)]
+    pub version: Option<String>,
     /// PMS vendor or logical feed name (e.g. "yardi", "realpage", "entrata").
     #[serde(default)]
     pub source: Option<String>,
@@ -1228,6 +1261,11 @@ pub struct DeployContractResponse {
     pub deployed_at: chrono::DateTime<chrono::Utc>,
     /// How many prior stable versions were deprecated.
     pub deprecated_count: i64,
+    /// Non-fatal conversion notes (ODCS fields that didn't map, JSON
+    /// Schema `format`s the engine doesn't enforce, ...). Empty for a
+    /// native YAML deploy.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 /// Request body for `POST /contracts` — identity + initial v1.0.0 draft in

@@ -199,6 +199,8 @@ fn json_schema_to_definition(
                 let (item_ft, item_props, item_items) = resolve_schema_type(items_s);
                 let item_av = items_s.get("enum").and_then(|e| e.as_array()).cloned();
                 FieldDefinition {
+                    nullable: false,
+                    strict_object: false,
                     distribution: None,
                     name: "item".to_string(),
                     field_type: item_ft,
@@ -216,6 +218,8 @@ fn json_schema_to_definition(
                 }
             } else {
                 FieldDefinition {
+                    nullable: false,
+                    strict_object: false,
                     distribution: None,
                     name: "item".to_string(),
                     field_type: FieldType::Any,
@@ -264,6 +268,8 @@ fn json_schema_to_definition(
         .map(|v| v as usize);
 
     Ok(FieldDefinition {
+        nullable: false,
+        strict_object: false,
         distribution: None,
         name: name.to_string(),
         field_type,

@@ -19,7 +19,9 @@ import {
   forkPublicContract,
   inferCsv,
   inferUrl,
+  inferJsonSchema,
   createContract,
+  deployContract,
   type OpenDataContract,
 } from "@/lib/api";
 import { EXAMPLE_YAML } from "./examples";
@@ -35,7 +37,7 @@ import { csvRowsToSamples, samplesFromYamlSketch } from "@/lib/contract-search-s
 // Types
 // ---------------------------------------------------------------------------
 
-type WizardStep = "pick" | "catalog" | "csv" | "api" | "blank";
+type WizardStep = "pick" | "catalog" | "csv" | "api" | "jsonSchema" | "blank";
 
 interface Props {
   onClose: () => void;
@@ -87,7 +89,7 @@ function PickStep({ onPick }: { onPick: (step: WizardStep) => void }) {
           Choose a source for your contract. You can customise everything after creation.
         </p>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <SourceTile
           icon="🗂"
           title="Fork from Catalog"
@@ -105,6 +107,12 @@ function PickStep({ onPick }: { onPick: (step: WizardStep) => void }) {
           title="Connect an API"
           description="Paste an endpoint URL. DataContractGate fetches a sample and infers the schema."
           onClick={() => onPick("api")}
+        />
+        <SourceTile
+          icon="🧩"
+          title="Paste JSON Schema"
+          description="Paste a JSON Schema (OpenAI, Anthropic tool, or Pydantic). Preview the converted contract and warnings before deploying."
+          onClick={() => onPick("jsonSchema")}
         />
         <SourceTile
           icon="✏️"
@@ -706,6 +714,221 @@ function ApiStep({
 }
 
 // ---------------------------------------------------------------------------
+// Step: paste JSON Schema
+// ---------------------------------------------------------------------------
+
+function JsonSchemaStep({
+  onCreated,
+  onBack,
+  onOpenContract,
+}: {
+  onCreated: () => void;
+  onBack: () => void;
+  onOpenContract?: (contractId: string) => void;
+}) {
+  const [schemaText, setSchemaText] = useState("");
+  const [contractName, setContractName] = useState("my_contract");
+  const [previewYaml, setPreviewYaml] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [previewing, setPreviewing] = useState(false);
+  const [previewErr, setPreviewErr] = useState<string | null>(null);
+  const [deploying, setDeploying] = useState(false);
+  const [deployErr, setDeployErr] = useState<string | null>(null);
+  const [deployedId, setDeployedId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveErr, setSaveErr] = useState<string | null>(null);
+
+  const parseSchema = (): Record<string, unknown> | null => {
+    try {
+      return JSON.parse(schemaText);
+    } catch {
+      setPreviewErr("Paste valid JSON: could not parse the schema.");
+      return null;
+    }
+  };
+
+  const handlePreview = async () => {
+    if (!schemaText.trim()) {
+      setPreviewErr("Paste a JSON Schema first.");
+      return;
+    }
+    const schema = parseSchema();
+    if (!schema) return;
+    setPreviewing(true);
+    setPreviewErr(null);
+    setDeployErr(null);
+    setDeployedId(null);
+    try {
+      const res = await inferJsonSchema({ json_schema: schema, name: contractName || undefined });
+      setPreviewYaml(res.yaml_content);
+      setWarnings(res.warnings ?? []);
+    } catch (e: unknown) {
+      setPreviewErr(e instanceof Error ? e.message : String(e));
+      setPreviewYaml(null);
+    } finally {
+      setPreviewing(false);
+    }
+  };
+
+  const handleDeploy = async () => {
+    if (!contractName.trim()) {
+      setDeployErr("Contract name is required to deploy.");
+      return;
+    }
+    const schema = parseSchema();
+    if (!schema) return;
+    setDeploying(true);
+    setDeployErr(null);
+    try {
+      const res = await deployContract({ name: contractName.trim(), json_schema: schema });
+      setDeployedId(res.contract_id);
+      await mutate("contracts");
+      onCreated();
+      onOpenContract?.(res.contract_id);
+    } catch (e: unknown) {
+      setDeployErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDeploying(false);
+    }
+  };
+
+  const handleSaveDraft = async () => {
+    if (!previewYaml) return;
+    setSaving(true);
+    setSaveErr(null);
+    try {
+      await createContract(previewYaml);
+      await mutate("contracts");
+      onCreated();
+    } catch (e: unknown) {
+      setSaveErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-3">
+        <button
+          onClick={onBack}
+          className="text-slate-500 hover:text-slate-300 text-sm transition-colors"
+        >
+          ← Back
+        </button>
+        <h3 className="text-base font-semibold text-slate-100">Paste JSON Schema</h3>
+      </div>
+      <p className="text-xs text-slate-500">
+        Paste a plain JSON Schema, an OpenAI <code className="text-slate-400">response_format</code>/
+        Responses <code className="text-slate-400">text.format</code>, or an Anthropic tool{" "}
+        <code className="text-slate-400">input_schema</code>. A deliberately bounded subset is
+        supported. Unsupported constructs are rejected with the exact JSON Pointer to fix.
+      </p>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Schema input */}
+        <div>
+          <div className="flex items-center gap-2 mb-1.5">
+            <label className="text-xs text-slate-400 whitespace-nowrap">Contract name</label>
+            <input
+              type="text"
+              value={contractName}
+              onChange={(e) => setContractName(e.target.value)}
+              className="bg-[#0a0d12] border border-[#1f2937] rounded-lg px-3 py-1.5 text-sm text-slate-200 outline-none focus:border-indigo-600 w-44"
+              placeholder="my_contract"
+            />
+          </div>
+          <textarea
+            className="w-full h-64 bg-[#0a0d12] text-indigo-300 font-mono text-sm p-4 rounded-lg border border-[#1f2937] outline-none focus:border-indigo-700 resize-y"
+            value={schemaText}
+            onChange={(e) => {
+              setSchemaText(e.target.value);
+              setPreviewYaml(null);
+              setPreviewErr(null);
+            }}
+            spellCheck={false}
+            placeholder={'{\n  "type": "object",\n  "required": ["id"],\n  "properties": {\n    "id": { "type": "string" }\n  }\n}'}
+          />
+          {previewErr && (
+            <p className="mt-2 text-xs text-red-400 bg-red-900/20 border border-red-800/40 rounded p-2 whitespace-pre-wrap">
+              {previewErr}
+            </p>
+          )}
+        </div>
+
+        {/* Preview */}
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <label className="text-xs font-medium text-slate-400 uppercase tracking-wider">
+              Converted Contract
+            </label>
+          </div>
+          <textarea
+            className={clsx(
+              "w-full h-64 font-mono text-sm p-4 rounded-lg border outline-none resize-y transition-colors",
+              previewYaml
+                ? "bg-[#0a0d12] text-green-300 border-[#1f2937] focus:border-green-700"
+                : "bg-[#0a0d12]/50 text-slate-600 border-[#1f2937]/50 cursor-not-allowed"
+            )}
+            value={previewYaml ?? "// Preview the schema to see the converted contract here…"}
+            onChange={(e) => setPreviewYaml(e.target.value)}
+            spellCheck={false}
+            readOnly={!previewYaml}
+          />
+          {warnings.length > 0 && (
+            <div className="mt-2 text-xs text-amber-400 bg-amber-900/10 border border-amber-800/40 rounded p-2 space-y-1">
+              {warnings.map((w, i) => (
+                <p key={i}>⚠ {w}</p>
+              ))}
+            </div>
+          )}
+          {deployErr && (
+            <p className="mt-2 text-xs text-red-400 bg-red-900/20 border border-red-800/40 rounded p-2 whitespace-pre-wrap">
+              {deployErr}
+            </p>
+          )}
+          {saveErr && (
+            <p className="mt-2 text-xs text-red-400 bg-red-900/20 border border-red-800/40 rounded p-2">{saveErr}</p>
+          )}
+          {deployedId && (
+            <p className="mt-2 text-xs text-green-500">✔ Deployed as a stable version. Opening it now.</p>
+          )}
+        </div>
+      </div>
+
+      {/* Actions */}
+      <div className="flex items-center gap-3 flex-wrap pt-1">
+        <button
+          onClick={handlePreview}
+          disabled={previewing || !schemaText.trim()}
+          className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg transition-colors"
+        >
+          {previewing ? "Converting…" : "🧩 Preview Contract"}
+        </button>
+        {previewYaml && (
+          <>
+            <button
+              onClick={handleDeploy}
+              disabled={deploying}
+              className="px-4 py-2 bg-green-600 hover:bg-green-500 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors"
+            >
+              {deploying ? "Deploying…" : "Deploy and test"}
+            </button>
+            <button
+              onClick={handleSaveDraft}
+              disabled={saving}
+              className="px-4 py-2 bg-[#1f2937] hover:bg-[#374151] disabled:opacity-50 text-slate-200 text-sm font-medium rounded-lg transition-colors"
+            >
+              {saving ? "Saving…" : "Save as draft"}
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Step: start blank
 // ---------------------------------------------------------------------------
 
@@ -796,6 +1019,7 @@ export function NewContractWizard({ onClose, onCreated, onOpenContract }: Props)
                 {step === "catalog" && "Fork a curated open-data source"}
                 {step === "csv" && "Infer contract from CSV"}
                 {step === "api" && "Infer contract from a live API endpoint"}
+                {step === "jsonSchema" && "Convert a JSON Schema into a native contract"}
                 {step === "blank" && "Write YAML from scratch"}
               </p>
             )}
@@ -824,6 +1048,13 @@ export function NewContractWizard({ onClose, onCreated, onOpenContract }: Props)
           )}
           {step === "api" && (
             <ApiStep
+              onCreated={handleCreated}
+              onBack={() => setStep("pick")}
+              onOpenContract={onOpenContract}
+            />
+          )}
+          {step === "jsonSchema" && (
+            <JsonSchemaStep
               onCreated={handleCreated}
               onBack={() => setStep("pick")}
               onOpenContract={onOpenContract}

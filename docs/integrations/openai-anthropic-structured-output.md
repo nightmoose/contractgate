@@ -130,3 +130,38 @@ validators do not run. See
 [`python-framework-adapters.md`](python-framework-adapters.md).
 
 Do not persist `draft` when `checked.ok` is false. The interesting failures are value failures on a payload that already parsed.
+
+## Import your existing JSON Schema instead of hand-writing a contract
+
+If you already give a model a JSON Schema (an OpenAI `response_format`, a
+Responses `text.format`, an Anthropic tool `input_schema`, or a Pydantic
+`model_json_schema()`), AISchemaGate can convert it into the native YAML
+above instead of you writing it by hand.
+
+```bash
+curl -X POST "$CONTRACTGATE_URL/contracts/infer/json-schema" \
+  -H "x-api-key: $CONTRACTGATE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"name": "invoice_extract", "json_schema": {"type": "object", "required": ["total", "currency", "invoice_id"], "additionalProperties": false, "properties": {"total": {"type": "number", "minimum": 0}, "currency": {"type": "string", "enum": ["USD", "EUR", "GBP"]}, "invoice_id": {"type": "string", "pattern": "^INV-[0-9]{6}$"}}}}'
+```
+
+Returns `{"yaml_content": "...", "warnings": [...]}` without saving
+anything; deploy the same `json_schema` object with `POST
+/contracts/deploy` (mutually exclusive with `yaml_content`) once you are
+happy with it. `additionalProperties: false` becomes `compliance_mode:
+true`; nested objects get their own closed-object flag; `anyOf: [{type:
+...}, {type: "null"}]` (the common Pydantic Optional shape) becomes a
+nullable field.
+
+Only a deliberately bounded subset of JSON Schema converts: general
+`oneOf`/`anyOf`/`allOf`, `not`, `if`/`then`/`else`, `patternProperties`,
+`minItems`/`maxItems`/`uniqueItems`, `multipleOf`, and remote or recursive
+`$ref` are rejected with a 400 that lists the exact JSON Pointer(s) to fix,
+not silently dropped. That rejection is intentional: the live bug this
+importer closes is a schema that quietly passed every event because
+unknown keywords were ignored. If a schema cannot be converted, write the
+contract directly as native YAML instead; the engine supports strictly
+more than the importer does (cross-field rules, quality rules,
+transforms).
+
+The dashboard's "New Contract" wizard has a matching "Paste JSON Schema"
+choice that previews the converted contract and warnings before deploying.

@@ -999,6 +999,17 @@ fn validate_value(
     violations: &mut Vec<Violation>,
     null_as_absent: bool,
 ) {
+    // --- Nullable (per-field escape hatch) ---
+    // A present `null` on a `nullable` field is accepted outright, with no
+    // further type/range/enum/nested checks — matching JSON Schema
+    // `anyOf: [{type: ...}, {type: "null"}]`. Presence (the `required`
+    // check) already ran in `validate_fields` before we got here, so a
+    // required+nullable field that is present as `null` still satisfies
+    // `required`; only an *absent* key fails it.
+    if field.nullable && value.is_null() {
+        return;
+    }
+
     // --- Type check ---
     let type_ok = match &field.field_type {
         FieldType::String => value.is_string(),
@@ -1207,6 +1218,30 @@ fn validate_value(
                 violations,
                 null_as_absent,
             );
+
+            // Per-field analogue of `compliance_mode`, scoped to this one
+            // nested object (JSON Schema `additionalProperties: false` on a
+            // single nested object, not the whole contract).
+            if field.strict_object {
+                if let Some(obj) = value.as_object() {
+                    for key in obj.keys() {
+                        if !props.iter().any(|p| &p.name == key) {
+                            violations.push(Violation {
+                                field: format!("{path}.{key}"),
+                                message: format!(
+                                    "Field '{path}.{key}' is not declared in the nested object's properties. This object rejects undeclared fields."
+                                ),
+                                kind: ViolationKind::UndeclaredField,
+                                received: obj.get(key).cloned(),
+                                expected: None,
+                                suggestion: Some(format!(
+                                    "Add '{key}' to the nested `properties` under '{path}' in the contract YAML, or stop sending it."
+                                )),
+                            });
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1832,6 +1867,8 @@ mod tests {
             ontology: Ontology {
                 entities: vec![
                     FieldDefinition {
+                        nullable: false,
+                        strict_object: false,
                         distribution: None,
                         name: "user_id".into(),
                         field_type: FieldType::String,
@@ -1848,6 +1885,8 @@ mod tests {
                         format: None,
                     },
                     FieldDefinition {
+                        nullable: false,
+                        strict_object: false,
                         distribution: None,
                         name: "event_type".into(),
                         field_type: FieldType::String,
@@ -1868,6 +1907,8 @@ mod tests {
                         format: None,
                     },
                     FieldDefinition {
+                        nullable: false,
+                        strict_object: false,
                         distribution: None,
                         name: "timestamp".into(),
                         field_type: FieldType::Integer,
@@ -1935,6 +1976,8 @@ mod tests {
         let mut c = make_simple_contract();
         c.null_as_absent = null_as_absent;
         c.ontology.entities.push(FieldDefinition {
+            nullable: false,
+            strict_object: false,
             distribution: None,
             name: "note".into(),
             field_type: FieldType::String,
@@ -2001,6 +2044,152 @@ mod tests {
             .violations
             .iter()
             .any(|v| v.field == "timestamp" && v.kind == ViolationKind::MissingRequiredField));
+    }
+
+    // ---- per-field `nullable` ------------------------------------------------
+
+    fn contract_with_nullable_required() -> Contract {
+        let mut c = make_simple_contract();
+        c.ontology.entities.push(FieldDefinition {
+            nullable: true,
+            strict_object: false,
+            distribution: None,
+            name: "note".into(),
+            field_type: FieldType::String,
+            required: true,
+            pattern: None,
+            allowed_values: None,
+            min: None,
+            max: None,
+            min_length: None,
+            max_length: None,
+            properties: None,
+            items: None,
+            transform: None,
+            format: None,
+        });
+        c
+    }
+
+    #[test]
+    fn nullable_field_accepts_present_null() {
+        let compiled = CompiledContract::compile(contract_with_nullable_required()).unwrap();
+        let mut event = valid_base();
+        event["note"] = Value::Null;
+        let result = validate(&compiled, &event);
+        assert!(
+            result.passed,
+            "nullable field should accept a present null: {:?}",
+            result.violations
+        );
+    }
+
+    #[test]
+    fn nullable_required_field_still_reports_missing_when_absent() {
+        // `nullable` only widens the accepted *value*; a required field must
+        // still be present (either with its real type or `null`).
+        let compiled = CompiledContract::compile(contract_with_nullable_required()).unwrap();
+        let event = valid_base(); // no "note" key at all
+        let result = validate(&compiled, &event);
+        assert!(!result.passed);
+        assert!(result
+            .violations
+            .iter()
+            .any(|v| v.field == "note" && v.kind == ViolationKind::MissingRequiredField));
+    }
+
+    #[test]
+    fn non_nullable_field_still_rejects_null() {
+        let compiled = CompiledContract::compile(contract_with_optional(false)).unwrap();
+        let mut event = valid_base();
+        event["note"] = Value::Null;
+        let result = validate(&compiled, &event);
+        assert!(!result.passed, "non-nullable field must still reject null");
+    }
+
+    // ---- per-field `strict_object` -------------------------------------------
+
+    fn contract_with_strict_nested_object() -> Contract {
+        let mut c = make_simple_contract();
+        c.ontology.entities.push(FieldDefinition {
+            nullable: false,
+            strict_object: true,
+            distribution: None,
+            name: "meta".into(),
+            field_type: FieldType::Object,
+            required: false,
+            pattern: None,
+            allowed_values: None,
+            min: None,
+            max: None,
+            min_length: None,
+            max_length: None,
+            properties: Some(vec![FieldDefinition {
+                nullable: false,
+                strict_object: false,
+                distribution: None,
+                name: "env".into(),
+                field_type: FieldType::String,
+                required: true,
+                pattern: None,
+                allowed_values: None,
+                min: None,
+                max: None,
+                min_length: None,
+                max_length: None,
+                properties: None,
+                items: None,
+                transform: None,
+                format: None,
+            }]),
+            items: None,
+            transform: None,
+            format: None,
+        });
+        c
+    }
+
+    #[test]
+    fn strict_object_rejects_undeclared_nested_field() {
+        let compiled = CompiledContract::compile(contract_with_strict_nested_object()).unwrap();
+        let mut event = valid_base();
+        event["meta"] = json!({ "env": "prod", "region": "us-east-1" });
+        let result = validate(&compiled, &event);
+        assert!(!result.passed);
+        assert!(result
+            .violations
+            .iter()
+            .any(|v| v.field == "meta.region" && v.kind == ViolationKind::UndeclaredField));
+    }
+
+    #[test]
+    fn strict_object_allows_declared_nested_fields_only() {
+        let compiled = CompiledContract::compile(contract_with_strict_nested_object()).unwrap();
+        let mut event = valid_base();
+        event["meta"] = json!({ "env": "prod" });
+        let result = validate(&compiled, &event);
+        assert!(result.passed, "{:?}", result.violations);
+    }
+
+    #[test]
+    fn non_strict_nested_object_allows_extra_fields() {
+        let mut contract = contract_with_strict_nested_object();
+        contract
+            .ontology
+            .entities
+            .iter_mut()
+            .find(|f| f.name == "meta")
+            .unwrap()
+            .strict_object = false;
+        let compiled = CompiledContract::compile(contract).unwrap();
+        let mut event = valid_base();
+        event["meta"] = json!({ "env": "prod", "region": "us-east-1" });
+        let result = validate(&compiled, &event);
+        assert!(
+            result.passed,
+            "non-strict nested object should allow undeclared fields: {:?}",
+            result.violations
+        );
     }
 
     #[test]
