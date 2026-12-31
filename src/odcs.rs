@@ -1034,15 +1034,18 @@ pub fn normalize_contract_yaml_with<'a>(
                     .to_string(),
             );
         }
-        let value: serde_json::Value = serde_yaml::from_str(yaml)
-            .map_err(|e| format!("failed to parse JSON Schema: {e}"))?;
+        let value: serde_json::Value =
+            serde_yaml::from_str(yaml).map_err(|e| format!("failed to parse JSON Schema: {e}"))?;
         let name = value
             .get("title")
             .and_then(serde_json::Value::as_str)
             .unwrap_or("schema");
-        let result = crate::json_schema::convert(name, "1.0", &value)
-            .map_err(|e| e.to_message())?;
-        return Ok((std::borrow::Cow::Owned(result.yaml_content), result.warnings));
+        let result =
+            crate::json_schema::convert(name, "1.0", &value).map_err(|e| e.to_message())?;
+        return Ok((
+            std::borrow::Cow::Owned(result.yaml_content),
+            result.warnings,
+        ));
     }
     Ok((std::borrow::Cow::Borrowed(yaml), Vec::new()))
 }
@@ -1919,7 +1922,8 @@ schema:
 
     #[test]
     fn looks_like_json_schema_defers_to_odcs() {
-        let odcs_doc = format!("apiVersion: v3.1.0\n{HEADER}      - name: id\n        logicalType: string\n");
+        let odcs_doc =
+            format!("apiVersion: v3.1.0\n{HEADER}      - name: id\n        logicalType: string\n");
         assert!(!looks_like_json_schema(&odcs_doc));
     }
 
@@ -1938,7 +1942,8 @@ schema:
         // Exactly the live bug shape: a plain JSON Schema with `name`/
         // `version` added so it would (previously) clear the old
         // `Contract` parse and silently pass every event.
-        let doc = "name: invoice\nversion: \"1.0\"\ntype: object\nproperties:\n  id:\n    type: string\n";
+        let doc =
+            "name: invoice\nversion: \"1.0\"\ntype: object\nproperties:\n  id:\n    type: string\n";
         let err = normalize_contract_yaml(doc).unwrap_err();
         assert!(err.contains("ambiguous"), "{err}");
     }

@@ -84,8 +84,8 @@ mod kinesis_ingress;
 mod me;
 mod metering;
 pub mod observability;
-use contractgate::odcs;
 use contractgate::json_schema;
+use contractgate::odcs;
 mod passed_events;
 mod plan;
 mod public_catalog;
@@ -1726,7 +1726,8 @@ fn run_playground(req: PlaygroundRequest) -> AppResult<PlaygroundResponse> {
         yaml_from_request_fields(req.yaml_content, req.json_schema, "playground", "1.0")?;
 
     let (contract, notes): (contract::Contract, Vec<String>) =
-        odcs::parse_contract_yaml_with_notes(&yaml_content).map_err(AppError::InvalidContractYaml)?;
+        odcs::parse_contract_yaml_with_notes(&yaml_content)
+            .map_err(AppError::InvalidContractYaml)?;
     warnings.extend(notes);
 
     if playground_contract_has_no_fields(&contract) {

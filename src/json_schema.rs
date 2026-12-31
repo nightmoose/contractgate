@@ -224,9 +224,18 @@ const ANNOTATION_KEYS: &[&str] = &[
 /// [`resolve_field`] / [`convert_object_properties`].
 const REJECTED_KEYS: &[(&str, &str)] = &[
     ("not", "`not` is not supported in v1"),
-    ("if", "`if`/`then`/`else` conditionals are not supported in v1"),
-    ("then", "`if`/`then`/`else` conditionals are not supported in v1"),
-    ("else", "`if`/`then`/`else` conditionals are not supported in v1"),
+    (
+        "if",
+        "`if`/`then`/`else` conditionals are not supported in v1",
+    ),
+    (
+        "then",
+        "`if`/`then`/`else` conditionals are not supported in v1",
+    ),
+    (
+        "else",
+        "`if`/`then`/`else` conditionals are not supported in v1",
+    ),
     (
         "dependentRequired",
         "`dependentRequired` is not supported in v1",
@@ -243,7 +252,10 @@ const REJECTED_KEYS: &[(&str, &str)] = &[
     ("minItems", "`minItems` is not supported in v1"),
     ("maxItems", "`maxItems` is not supported in v1"),
     ("uniqueItems", "`uniqueItems` is not supported in v1"),
-    ("prefixItems", "`prefixItems` (tuple validation) is not supported in v1"),
+    (
+        "prefixItems",
+        "`prefixItems` (tuple validation) is not supported in v1",
+    ),
     ("multipleOf", "`multipleOf` is not supported in v1"),
     ("propertyNames", "`propertyNames` is not supported in v1"),
     ("contains", "`contains` is not supported in v1"),
@@ -251,13 +263,19 @@ const REJECTED_KEYS: &[(&str, &str)] = &[
         "unevaluatedProperties",
         "`unevaluatedProperties` is not supported in v1",
     ),
-    ("unevaluatedItems", "`unevaluatedItems` is not supported in v1"),
+    (
+        "unevaluatedItems",
+        "`unevaluatedItems` is not supported in v1",
+    ),
     ("oneOf", "general `oneOf` is not supported in v1"),
     ("minProperties", "`minProperties` is not supported in v1"),
     ("maxProperties", "`maxProperties` is not supported in v1"),
     ("minContains", "`minContains` is not supported in v1"),
     ("maxContains", "`maxContains` is not supported in v1"),
-    ("additionalItems", "`additionalItems` is not supported in v1"),
+    (
+        "additionalItems",
+        "`additionalItems` is not supported in v1",
+    ),
     ("$dynamicRef", "`$dynamicRef` is not supported in v1"),
     ("$recursiveRef", "`$recursiveRef` is not supported in v1"),
 ];
@@ -337,7 +355,12 @@ fn check_keywords(obj: &Map<String, Value>, pointer: &str, ctx: &mut Ctx) {
 /// without complaint, but a sibling like `pattern` next to `$ref` is never
 /// actually read — silently dropping it would convert a schema into a
 /// contract weaker than what it declares, so it must be rejected instead.
-fn check_sibling_keywords(obj: &Map<String, Value>, pointer: &str, ctx: &mut Ctx, allowed: &[&str]) {
+fn check_sibling_keywords(
+    obj: &Map<String, Value>,
+    pointer: &str,
+    ctx: &mut Ctx,
+    allowed: &[&str],
+) {
     for key in obj.keys() {
         if allowed.contains(&key.as_str()) || ANNOTATION_KEYS.contains(&key.as_str()) {
             continue;
@@ -362,7 +385,11 @@ fn check_sibling_keywords(obj: &Map<String, Value>, pointer: &str, ctx: &mut Ctx
 ///
 /// `name` and `version` fill the native contract's required top-level
 /// fields; a JSON Schema root has neither.
-pub fn convert(name: &str, version: &str, schema: &Value) -> Result<JsonSchemaImport, ConvertError> {
+pub fn convert(
+    name: &str,
+    version: &str,
+    schema: &Value,
+) -> Result<JsonSchemaImport, ConvertError> {
     let obj = schema.as_object().ok_or_else(|| {
         ConvertError::NotObjectSchema("JSON Schema document must be a JSON object".into())
     })?;
@@ -395,7 +422,10 @@ pub fn convert(name: &str, version: &str, schema: &Value) -> Result<JsonSchemaIm
         // The root itself being an anyOf/allOf wrapper around an object
         // schema is not part of the recommended v1 subset — only
         // property-level occurrences of the nullable/ref idioms are.
-        ctx.reject("", "`anyOf`/`allOf` at the schema root is not supported in v1");
+        ctx.reject(
+            "",
+            "`anyOf`/`allOf` at the schema root is not supported in v1",
+        );
     }
 
     let compliance_mode = additional_properties_closed("", obj, &mut ctx);
@@ -508,7 +538,14 @@ fn convert_object_properties(
             continue;
         }
         let required = required_fields.contains(field_name.as_str());
-        if let Some(field) = resolve_field(field_name, field_schema, required, &prop_pointer, depth, ctx) {
+        if let Some(field) = resolve_field(
+            field_name,
+            field_schema,
+            required,
+            &prop_pointer,
+            depth,
+            ctx,
+        ) {
             out.push(field);
         }
     }
@@ -548,7 +585,10 @@ fn resolve_field(
 
     match schema {
         Value::Bool(_) => {
-            ctx.reject(pointer, "boolean subschemas (`true`/`false`) are not supported in v1");
+            ctx.reject(
+                pointer,
+                "boolean subschemas (`true`/`false`) are not supported in v1",
+            );
             Some(placeholder_field(name, required))
         }
         Value::Object(obj) => resolve_object_schema(name, obj, required, pointer, depth, ctx),
@@ -641,13 +681,25 @@ fn resolve_object_schema(
             }
         },
         Some(_) => {
-            ctx.reject(&format!("{pointer}/type"), "`type` must be a string or an array");
+            ctx.reject(
+                &format!("{pointer}/type"),
+                "`type` must be a string or an array",
+            );
             return Some(placeholder_field(name, required));
         }
         None => (None, false),
     };
 
-    build_field_from_type(name, obj, base_type_tag, nullable, required, pointer, depth, ctx)
+    build_field_from_type(
+        name,
+        obj,
+        base_type_tag,
+        nullable,
+        required,
+        pointer,
+        depth,
+        ctx,
+    )
 }
 
 #[allow(non_snake_case)]
@@ -668,7 +720,10 @@ fn resolve_nullable_anyOf(
         );
         return Some(placeholder_field(name, required));
     }
-    let is_null_branch = |v: &Value| v.as_object().map(|o| o.len() == 1) == Some(true) && v.get("type").and_then(Value::as_str) == Some("null");
+    let is_null_branch = |v: &Value| {
+        v.as_object().map(|o| o.len() == 1) == Some(true)
+            && v.get("type").and_then(Value::as_str) == Some("null")
+    };
     let (null_idx, other_idx) = if is_null_branch(&branches[0]) {
         (0, 1)
     } else if is_null_branch(&branches[1]) {
@@ -790,7 +845,8 @@ fn build_field_from_type(
     let has_properties = obj.contains_key("properties");
     let allowed_values = scalar_enum_or_const(obj, pointer, ctx);
 
-    let resolved_tag: Option<&str> = type_tag.or(if has_properties { Some("object") } else { None });
+    let resolved_tag: Option<&str> =
+        type_tag.or(if has_properties { Some("object") } else { None });
 
     let (field_type, properties, items, strict_object) = match resolved_tag {
         Some("string") => (FieldType::String, None, None, false),
@@ -855,8 +911,14 @@ fn build_field_from_type(
         None => None,
     };
 
-    let min_length = obj.get("minLength").and_then(Value::as_u64).map(|v| v as usize);
-    let max_length = obj.get("maxLength").and_then(Value::as_u64).map(|v| v as usize);
+    let min_length = obj
+        .get("minLength")
+        .and_then(Value::as_u64)
+        .map(|v| v as usize);
+    let max_length = obj
+        .get("maxLength")
+        .and_then(Value::as_u64)
+        .map(|v| v as usize);
 
     let (min, max) = numeric_bounds(&field_type, obj, pointer, ctx);
 
@@ -1077,7 +1139,10 @@ mod tests {
             }
         }));
         assert!(field(&c, "id").required, "listed in `required`");
-        assert!(!field(&c, "count").required, "JSON Schema fields are optional unless required");
+        assert!(
+            !field(&c, "count").required,
+            "JSON Schema fields are optional unless required"
+        );
         assert_eq!(field(&c, "id").field_type, FieldType::String);
         assert_eq!(field(&c, "count").field_type, FieldType::Integer);
         assert_eq!(field(&c, "amount").field_type, FieldType::Float);
@@ -1132,7 +1197,10 @@ mod tests {
         assert_eq!(item.field_type, FieldType::Object);
         let props = item.properties.as_ref().unwrap();
         assert!(props.iter().find(|f| f.name == "sku").unwrap().required);
-        assert_eq!(props.iter().find(|f| f.name == "qty").unwrap().min, Some(1.0));
+        assert_eq!(
+            props.iter().find(|f| f.name == "qty").unwrap().min,
+            Some(1.0)
+        );
     }
 
     #[test]
@@ -1164,7 +1232,10 @@ mod tests {
                 "kind": {"type": "string", "const": "widget"}
             }
         }));
-        assert_eq!(field(&c, "status").allowed_values.as_ref().unwrap().len(), 2);
+        assert_eq!(
+            field(&c, "status").allowed_values.as_ref().unwrap().len(),
+            2
+        );
         assert_eq!(
             field(&c, "kind").allowed_values.as_ref().unwrap(),
             &vec![json!("widget")]
@@ -1364,7 +1435,9 @@ mod tests {
         match err {
             ConvertError::Unsupported(items) => {
                 assert!(
-                    items.iter().any(|u| u.pointer == "/properties/code/pattern"),
+                    items
+                        .iter()
+                        .any(|u| u.pointer == "/properties/code/pattern"),
                     "expected a rejection pointing at /properties/code/pattern, got {items:?}"
                 );
             }
@@ -1404,7 +1477,9 @@ mod tests {
         match err {
             ConvertError::Unsupported(items) => {
                 assert!(
-                    items.iter().any(|u| u.pointer == "/properties/count/minimum"),
+                    items
+                        .iter()
+                        .any(|u| u.pointer == "/properties/count/minimum"),
                     "expected a rejection pointing at /properties/count/minimum, got {items:?}"
                 );
             }
@@ -1424,7 +1499,9 @@ mod tests {
         match err {
             ConvertError::Unsupported(items) => {
                 assert!(
-                    items.iter().any(|u| u.pointer == "/properties/id/minLength"),
+                    items
+                        .iter()
+                        .any(|u| u.pointer == "/properties/id/minLength"),
                     "expected a rejection pointing at /properties/id/minLength, got {items:?}"
                 );
             }
@@ -1579,7 +1656,10 @@ mod tests {
             }
         }));
         assert!(field(&c, "meta").strict_object);
-        assert!(!c.compliance_mode, "nested flag must not leak into the root");
+        assert!(
+            !c.compliance_mode,
+            "nested flag must not leak into the root"
+        );
     }
 
     #[test]
@@ -1596,8 +1676,12 @@ mod tests {
 
     #[test]
     fn array_root_is_rejected_as_not_object() {
-        let err = convert("t", "1.0", &json!({"type": "array", "items": {"type": "string"}}))
-            .unwrap_err();
+        let err = convert(
+            "t",
+            "1.0",
+            &json!({"type": "array", "items": {"type": "string"}}),
+        )
+        .unwrap_err();
         assert!(matches!(err, ConvertError::NotObjectSchema(_)));
     }
 
@@ -1692,7 +1776,10 @@ mod tests {
         }));
         match err {
             ConvertError::Unsupported(items) => {
-                assert!(items.iter().any(|u| u.pointer == "/minProperties"), "{items:?}");
+                assert!(
+                    items.iter().any(|u| u.pointer == "/minProperties"),
+                    "{items:?}"
+                );
             }
             other => panic!("expected Unsupported, got {other:?}"),
         }
@@ -1709,7 +1796,9 @@ mod tests {
         match err {
             ConvertError::Unsupported(items) => {
                 assert!(
-                    items.iter().any(|u| u.pointer == "/properties/bag/maxProperties"),
+                    items
+                        .iter()
+                        .any(|u| u.pointer == "/properties/bag/maxProperties"),
                     "{items:?}"
                 );
             }
@@ -1728,7 +1817,9 @@ mod tests {
         match err {
             ConvertError::Unsupported(items) => {
                 assert!(
-                    items.iter().any(|u| u.pointer == "/properties/tags/additionalItems"),
+                    items
+                        .iter()
+                        .any(|u| u.pointer == "/properties/tags/additionalItems"),
                     "{items:?}"
                 );
             }
@@ -1747,7 +1838,9 @@ mod tests {
         match err {
             ConvertError::Unsupported(items) => {
                 assert!(
-                    items.iter().any(|u| u.pointer == "/properties/amount/totallyMadeUpKeyword"),
+                    items
+                        .iter()
+                        .any(|u| u.pointer == "/properties/amount/totallyMadeUpKeyword"),
                     "{items:?}"
                 );
             }
@@ -1792,7 +1885,9 @@ mod tests {
         }));
         match err {
             ConvertError::Unsupported(items) => {
-                assert!(items.iter().any(|u| u.pointer.contains("a.b") || u.reason.contains("'.'")));
+                assert!(items
+                    .iter()
+                    .any(|u| u.pointer.contains("a.b") || u.reason.contains("'.'")));
             }
             other => panic!("expected Unsupported, got {other:?}"),
         }
@@ -1809,7 +1904,10 @@ mod tests {
         }));
         match err {
             ConvertError::Unsupported(items) => {
-                assert!(items.len() >= 2, "expected both problems reported in one pass: {items:?}");
+                assert!(
+                    items.len() >= 2,
+                    "expected both problems reported in one pass: {items:?}"
+                );
             }
             other => panic!("expected Unsupported, got {other:?}"),
         }

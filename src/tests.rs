@@ -2119,7 +2119,10 @@ mod rfc028_tests {
         assert_eq!(val["source"], serde_json::Value::Null);
         assert_eq!(val["deployed_by"], serde_json::Value::Null);
         assert_eq!(val["deprecated_count"], 0);
-        assert!(val.get("warnings").is_none(), "empty warnings must be omitted");
+        assert!(
+            val.get("warnings").is_none(),
+            "empty warnings must be omitted"
+        );
     }
 
     // ── parsed_json round-trip ───────────────────────────────────────────────
@@ -9036,7 +9039,10 @@ mod playground_json_schema_tests {
             event: json!({}),
         })
         .unwrap();
-        assert!(!failing.validation.passed, "required field should be enforced");
+        assert!(
+            !failing.validation.passed,
+            "required field should be enforced"
+        );
     }
 
     #[tokio::test]
@@ -9122,7 +9128,11 @@ mod infer_json_schema_tests {
         }))
         .await
         .expect("conversion should succeed");
-        assert!(resp.yaml_content.contains("name: Invoice"), "{}", resp.yaml_content);
+        assert!(
+            resp.yaml_content.contains("name: Invoice"),
+            "{}",
+            resp.yaml_content
+        );
         assert!(resp.warnings.is_empty());
     }
 
@@ -9139,8 +9149,16 @@ mod infer_json_schema_tests {
         }))
         .await
         .expect("conversion should succeed");
-        assert!(resp.yaml_content.contains("name: override"), "{}", resp.yaml_content);
-        assert!(resp.yaml_content.contains("version: '2.0'"), "{}", resp.yaml_content);
+        assert!(
+            resp.yaml_content.contains("name: override"),
+            "{}",
+            resp.yaml_content
+        );
+        assert!(
+            resp.yaml_content.contains("version: '2.0'"),
+            "{}",
+            resp.yaml_content
+        );
     }
 
     #[tokio::test]
