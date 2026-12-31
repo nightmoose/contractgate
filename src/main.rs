@@ -1613,7 +1613,7 @@ struct PlaygroundRequest {
 /// in `contracts`), so hash + format-preserving outputs are *illustrative*
 /// only — they will not match what ingest produces under the real
 /// per-contract salt.
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 struct PlaygroundResponse {
     #[serde(flatten)]
     validation: validation::ValidationResult,
@@ -1635,12 +1635,67 @@ fn playground_disposition(passed: bool, on_fail: contract::OnFailMode) -> &'stat
     }
 }
 
+/// Minimal valid contract, shown in playground rejection messages so the
+/// caller has something to copy instead of guessing the shape.
+const PLAYGROUND_YAML_EXAMPLE: &str = "version: \"1.0\"\nname: \"my_contract\"\nontology:\n  entities:\n    - name: user_id\n      type: string\n      required: true\n";
+
+/// True when the document's top-level keys look like a JSON Schema rather
+/// than a DataContractGate contract or an ODCS document: a `$schema` key, or
+/// `type: object` paired with `properties`. A JSON Schema that happens to
+/// also carry top-level `name` and `version` strings (both valid Contract
+/// fields) would otherwise parse into a contract with an empty ontology and
+/// pass every event, so this is checked before `Contract` parsing, not after.
+fn looks_like_json_schema(yaml: &str) -> bool {
+    let Ok(serde_yaml::Value::Mapping(map)) = serde_yaml::from_str(yaml) else {
+        return false;
+    };
+    if map.contains_key("$schema") {
+        return true;
+    }
+    let is_object_type = map
+        .get("type")
+        .and_then(|v| v.as_str())
+        .is_some_and(|t| t == "object");
+    is_object_type && map.contains_key("properties")
+}
+
+/// True when a successfully parsed contract carries no actual content: no
+/// ontology fields, quality rules, glossary entries, metrics, or cross-field
+/// rules. `Contract` deliberately defaults every one of these to empty so
+/// that e.g. a quality-only contract (no ontology) still parses — so this
+/// check only rejects a contract where *all* of them are empty at once,
+/// which is never a useful contract to validate an event against.
+fn playground_contract_has_no_fields(contract: &contract::Contract) -> bool {
+    contract.ontology.entities.is_empty()
+        && contract.quality.is_empty()
+        && contract.glossary.is_empty()
+        && contract.metrics.is_empty()
+        && contract.cross_field.is_empty()
+}
+
+fn playground_yaml_error(detail: &str) -> AppError {
+    AppError::InvalidContractYaml(format!(
+        "The playground expects a DataContractGate YAML contract{detail}. Minimal example:\n\n{PLAYGROUND_YAML_EXAMPLE}"
+    ))
+}
+
 /// Compile the posted YAML and validate one event. No `State`, no pool, no
 /// audit or quarantine write. The authenticated route and the anonymous
 /// route both call this.
 fn run_playground(req: PlaygroundRequest) -> AppResult<PlaygroundResponse> {
+    if looks_like_json_schema(&req.yaml_content) {
+        return Err(playground_yaml_error(", not a JSON Schema document"));
+    }
+
     let contract: contract::Contract =
         odcs::parse_contract_yaml(&req.yaml_content).map_err(AppError::InvalidContractYaml)?;
+
+    if playground_contract_has_no_fields(&contract) {
+        return Err(playground_yaml_error(
+            " with at least one ontology field, quality rule, glossary entry, or metric; this one has none",
+        ));
+    }
+
     // Copied before `compile` moves the contract. `OnFailMode` is `Copy`.
     let on_fail = contract.on_fail;
 
