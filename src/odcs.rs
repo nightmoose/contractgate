@@ -818,6 +818,32 @@ fn looks_like_odcs(yaml: &str) -> bool {
     })
 }
 
+/// True when the document's top-level keys look like a JSON Schema rather
+/// than a DataContractGate contract or an ODCS document: a `$schema` key, or
+/// `type: object` paired with `properties`. A JSON Schema that happens to
+/// also carry top-level `name` and `version` strings (both valid `Contract`
+/// fields) would otherwise parse into a contract with an empty ontology and
+/// pass every event, so playground callers check this before `Contract`
+/// parsing, not after.
+///
+/// Read from the top-level keys only — same string-splitting approach as
+/// [`looks_like_odcs`] above, no YAML/JSON deserialization of the (untrusted)
+/// body at all.
+pub fn looks_like_json_schema(yaml: &str) -> bool {
+    let flow = yaml.trim_start().starts_with('{');
+    if flow {
+        // JSON-style document: look for the quoted keys/values.
+        return yaml.contains("\"$schema\"")
+            || (yaml.contains("\"type\"")
+                && yaml.contains("\"object\"")
+                && yaml.contains("\"properties\""));
+    }
+    let pairs = top_level_pairs(yaml);
+    pairs.iter().any(|(k, _)| *k == "$schema")
+        || (pairs.iter().any(|(k, v)| *k == "type" && *v == "object")
+            && pairs.iter().any(|(k, _)| *k == "properties"))
+}
+
 /// Accept native DataContractGate YAML or an ODCS v3.x document and return
 /// the native contract YAML. Native input comes back unchanged. The second
 /// value lists anything in an ODCS document that did not map.

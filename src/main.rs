@@ -1639,35 +1639,6 @@ fn playground_disposition(passed: bool, on_fail: contract::OnFailMode) -> &'stat
 /// caller has something to copy instead of guessing the shape.
 const PLAYGROUND_YAML_EXAMPLE: &str = "version: \"1.0\"\nname: \"my_contract\"\nontology:\n  entities:\n    - name: user_id\n      type: string\n      required: true\n";
 
-/// True when the document's top-level keys look like a JSON Schema rather
-/// than a DataContractGate contract or an ODCS document: a `$schema` key, or
-/// `type: object` paired with `properties`. A JSON Schema that happens to
-/// also carry top-level `name` and `version` strings (both valid Contract
-/// fields) would otherwise parse into a contract with an empty ontology and
-/// pass every event, so this is checked before `Contract` parsing, not after.
-///
-/// Sniffs for the three keys by deserializing into a fixed-shape struct
-/// rather than a generic `serde_yaml::Value`, so the untrusted body is never
-/// decoded into an open-ended, arbitrarily-nested container — `$schema` and
-/// `properties` only need a presence check, so `IgnoredAny` discards their
-/// contents instead of materializing them.
-#[derive(serde::Deserialize)]
-struct JsonSchemaSniff {
-    #[serde(rename = "$schema")]
-    dollar_schema: Option<serde::de::IgnoredAny>,
-    #[serde(rename = "type")]
-    kind: Option<String>,
-    properties: Option<serde::de::IgnoredAny>,
-}
-
-fn looks_like_json_schema(yaml: &str) -> bool {
-    let Ok(sniff) = serde_yaml::from_str::<JsonSchemaSniff>(yaml) else {
-        return false;
-    };
-    sniff.dollar_schema.is_some()
-        || (sniff.kind.as_deref() == Some("object") && sniff.properties.is_some())
-}
-
 /// True when a successfully parsed contract carries no actual content: no
 /// ontology fields, quality rules, glossary entries, metrics, or cross-field
 /// rules. `Contract` deliberately defaults every one of these to empty so
@@ -1692,7 +1663,7 @@ fn playground_yaml_error(detail: &str) -> AppError {
 /// audit or quarantine write. The authenticated route and the anonymous
 /// route both call this.
 fn run_playground(req: PlaygroundRequest) -> AppResult<PlaygroundResponse> {
-    if looks_like_json_schema(&req.yaml_content) {
+    if odcs::looks_like_json_schema(&req.yaml_content) {
         return Err(playground_yaml_error(", not a JSON Schema document"));
     }
 
