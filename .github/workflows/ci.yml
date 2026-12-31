@@ -794,6 +794,28 @@ jobs:
           SQL
           echo "Sentinel A13 OK: auth_activity, triggers, and signup row (migration 058)."
 
+          # Sentinel A14 — migration 064: signup_key_onboarding is locked
+          # down and bootstrap_signup_key() is service-role only (dashboard
+          # calls it via the service-role client; authenticated must not be
+          # able to call it directly and bypass the eligibility checks).
+          SIGNUP_KEY_RLS=$(psql "$DATABASE_URL" -Atc \
+            "SELECT COUNT(*) FROM pg_class c
+             JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public' AND c.relname = 'signup_key_onboarding'
+               AND c.relrowsecurity")
+          if [[ "$SIGNUP_KEY_RLS" != "1" ]]; then
+            echo "::error::Migration 064 sentinel failed: signup_key_onboarding missing or RLS not enabled."
+            exit 1
+          fi
+          BOOTSTRAP_OK=$(psql "$DATABASE_URL" -Atc \
+            "SELECT has_function_privilege('service_role', 'public.bootstrap_signup_key(uuid, uuid, timestamptz, boolean, text, text, text)', 'EXECUTE')
+                AND NOT has_function_privilege('authenticated', 'public.bootstrap_signup_key(uuid, uuid, timestamptz, boolean, text, text, text)', 'EXECUTE')")
+          if [[ "$BOOTSTRAP_OK" != "t" ]]; then
+            echo "::error::Migration 064 sentinel failed — bootstrap_signup_key missing or callable by authenticated."
+            exit 1
+          fi
+          echo "Sentinel A14 OK: signup_key_onboarding RLS + bootstrap_signup_key is service-role only (migration 064)."
+
           # Sentinel B (file count) was removed 2026-08-07. It required a manual
           # bump per migration and asserted nothing about the database — a file
           # could be present, counted, and still unapplied in prod. Coverage now:

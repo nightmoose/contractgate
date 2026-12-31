@@ -550,12 +550,19 @@ function DashboardContent() {
               ))}
             </ul>
           ) : (
-            <FirstRunLoop
-              title="No contracts yet"
-              hint="This panel fills once you have a contract. The loop is create → promote stable → ingest."
-              aisgHint="This panel fills once you have a contract. The loop is create → promote stable → validate."
-              cta={{ href: "/contracts", label: "Create a contract →" }}
-            />
+            <>
+              <FirstRunLoop
+                title="No contracts yet"
+                hint="This panel fills once you have a contract. The loop is create → promote stable → ingest."
+                aisgHint="This panel fills once you have a contract. The loop is create → promote stable → validate."
+                cta={{ href: "/contracts", label: "Create a contract →" }}
+              />
+              <p className="text-center -mt-2">
+                <a href="/account" className="text-xs text-slate-600 hover:text-slate-400">
+                  Already have an API key? Find it in Account →
+                </a>
+              </p>
+            </>
           )}
         </div>
 
