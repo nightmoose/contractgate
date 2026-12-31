@@ -1645,18 +1645,27 @@ const PLAYGROUND_YAML_EXAMPLE: &str = "version: \"1.0\"\nname: \"my_contract\"\n
 /// also carry top-level `name` and `version` strings (both valid Contract
 /// fields) would otherwise parse into a contract with an empty ontology and
 /// pass every event, so this is checked before `Contract` parsing, not after.
+///
+/// Sniffs for the three keys by deserializing into a fixed-shape struct
+/// rather than a generic `serde_yaml::Value`, so the untrusted body is never
+/// decoded into an open-ended, arbitrarily-nested container — `$schema` and
+/// `properties` only need a presence check, so `IgnoredAny` discards their
+/// contents instead of materializing them.
+#[derive(serde::Deserialize)]
+struct JsonSchemaSniff {
+    #[serde(rename = "$schema")]
+    dollar_schema: Option<serde::de::IgnoredAny>,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    properties: Option<serde::de::IgnoredAny>,
+}
+
 fn looks_like_json_schema(yaml: &str) -> bool {
-    let Ok(serde_yaml::Value::Mapping(map)) = serde_yaml::from_str(yaml) else {
+    let Ok(sniff) = serde_yaml::from_str::<JsonSchemaSniff>(yaml) else {
         return false;
     };
-    if map.contains_key("$schema") {
-        return true;
-    }
-    let is_object_type = map
-        .get("type")
-        .and_then(|v| v.as_str())
-        .is_some_and(|t| t == "object");
-    is_object_type && map.contains_key("properties")
+    sniff.dollar_schema.is_some()
+        || (sniff.kind.as_deref() == Some("object") && sniff.properties.is_some())
 }
 
 /// True when a successfully parsed contract carries no actual content: no
