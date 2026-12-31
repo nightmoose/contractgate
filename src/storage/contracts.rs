@@ -936,11 +936,16 @@ pub async fn deploy_contract_version(
     source: Option<&str>,
     deployed_by: Option<&str>,
     org_id: Option<Uuid>,
-) -> AppResult<(ContractVersion, i64)> {
+) -> AppResult<(ContractVersion, i64, Vec<String>)> {
     deploy_contract_version_in(pool, name, yaml_content, source, deployed_by, org_id, false).await
 }
 
 /// [`deploy_contract_version`] with the process self-host flag.
+///
+/// The third return value carries conversion warnings (ODCS fields that
+/// didn't map, JSON Schema `format`s the engine doesn't enforce, ...) for
+/// `yaml_content` that was itself ODCS or a plain JSON Schema document —
+/// empty for a native YAML deploy.
 pub async fn deploy_contract_version_in(
     pool: &PgPool,
     name: &str,
@@ -949,10 +954,10 @@ pub async fn deploy_contract_version_in(
     deployed_by: Option<&str>,
     org_id: Option<Uuid>,
     self_hosted: bool,
-) -> AppResult<(ContractVersion, i64)> {
+) -> AppResult<(ContractVersion, i64, Vec<String>)> {
     // Parse YAML and extract version — fail fast before touching the DB.
     // ODCS v3.x input is converted to native contract YAML before it is stored.
-    let (yaml_native, _odcs_notes) = crate::odcs::normalize_contract_yaml(yaml_content)
+    let (yaml_native, conversion_warnings) = crate::odcs::normalize_contract_yaml(yaml_content)
         .map_err(AppError::InvalidContractYaml)?;
     let yaml_content = yaml_native.as_ref();
     let parsed: crate::contract::Contract = serde_yaml::from_str(yaml_content)
@@ -1099,7 +1104,7 @@ pub async fn deploy_contract_version_in(
 
     tx.commit().await?;
 
-    Ok((row.into_version()?, deprecated_count))
+    Ok((row.into_version()?, deprecated_count, conversion_warnings))
 }
 
 /// Delete a draft version.  Postgres trigger enforces the draft-only rule

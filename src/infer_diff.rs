@@ -173,6 +173,8 @@ mod tests {
 
     fn simple_field(name: &str, ft: FieldType, required: bool) -> FieldDefinition {
         FieldDefinition {
+            nullable: false,
+            strict_object: false,
             distribution: None,
             name: name.to_string(),
             field_type: ft,

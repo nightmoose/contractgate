@@ -146,6 +146,7 @@ response shape:
 | `POST /contracts/infer/avro` | Avro schema |
 | `POST /contracts/infer/proto` | Protobuf schema |
 | `POST /contracts/infer/openapi` | OpenAPI spec |
+| `POST /contracts/infer/json-schema` | standalone JSON Schema (request body `{name?, version?, json_schema}`; also accepts an OpenAI `response_format`/Responses `text.format` or an Anthropic tool `input_schema` and unwraps it). Rejects unsupported keywords with `400` and the JSON Pointer(s) to fix, instead of silently dropping them. |
 
 CLI alternative: runs entirely locally, no key needed, pipes into stdout or a
 file:
@@ -291,6 +292,13 @@ Content-Type: application/json
 Body: `{ name, yaml_content, source?, deployed_by? }`. `yaml_content` is the
 file contents as a JSON string; a language runtime is the reliable way to
 escape it. Any shell with `jq` works too:
+
+Have a JSON Schema instead of a contract file? Send `json_schema` (a
+standalone JSON Schema object) instead of `yaml_content`; the two are
+mutually exclusive. `version` is optional and defaults to `"1.0"`. Preview
+the conversion first with `POST /contracts/infer/json-schema` (same body
+shape, nothing is saved). See
+[`integrations/openai-anthropic-structured-output.md`](integrations/openai-anthropic-structured-output.md).
 
 ```bash
 jq -n \

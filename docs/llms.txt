@@ -88,6 +88,8 @@ Save `api_key` — it is shown once. It expires in 48h (`401` `{"error": "sandbo
 
 `POST /contracts/deploy`, JSON body `{"name": "order-events", "yaml_content": "<YAML as a string>"}`. `201` returns `contract_id` (UUID), `version_id`, `name`, `version`, `deprecated_count`. Save `contract_id`. `400` invalid YAML. `401` missing, bad, or expired key. `402` Free/sandbox plan cap (3 contracts per org, 3 versions per contract). `409` that name and version already exist; bump `version:` in the YAML.
 
+Already have a JSON Schema instead of a YAML contract (from an OpenAI `response_format`, an Anthropic tool `input_schema`, or Pydantic)? Send `json_schema` instead of `yaml_content`, mutually exclusive, with an optional `version` (defaults to `"1.0"`). Preview it first with `POST /contracts/infer/json-schema` (same body shape, nothing saved). Unsupported constructs come back `400` with the JSON Pointer(s) to fix instead of being silently accepted.
+
 ### 4. DataContractGate: validate inbound events (API key)
 
 `POST /v1/ingest/{contract_id}`, body one JSON object or an array of objects (or NDJSON). Optional `?dry_run=true` validates without storing.

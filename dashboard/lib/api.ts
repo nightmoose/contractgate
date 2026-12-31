@@ -268,6 +268,8 @@ export interface PlaygroundResponse extends ValidationResult {
   transformed_event: unknown;
   /** What ingest would do. Absent on a gateway that predates the public route. */
   disposition?: PlaygroundDisposition;
+  /** Non-fatal conversion notes (e.g. a JSON Schema `format` that isn't enforced). */
+  warnings?: string[];
 }
 
 export interface IngestEventResult extends ValidationResult {
@@ -670,15 +672,45 @@ export interface DeployContractResponse {
   deprecated_count: number;
   deployed_at: string;
   deployed_by: string | null;
+  /** Non-fatal conversion notes (unmapped ODCS fields, unenforced JSON Schema formats, ...). */
+  warnings?: string[];
 }
 
-/** Atomically deploy a contract YAML as the new stable version. Growth+ only. */
+/**
+ * Atomically deploy a contract as the new stable version. Growth+ only.
+ * `name` is required by the server regardless of which source is used.
+ * Exactly one of `yaml_content` or `json_schema` must be set; `version`
+ * only applies to `json_schema` (defaults to "1.0" server-side).
+ */
 export const deployContract = (params: {
-  yaml_content: string;
+  name: string;
+  yaml_content?: string;
+  json_schema?: Record<string, unknown>;
+  version?: string;
   source?: string;
   deployed_by?: string;
 }) =>
   apiFetch<DeployContractResponse>("/contracts/deploy", {
+    method: "POST",
+    body: JSON.stringify(params),
+  });
+
+// ---------------------------------------------------------------------------
+// JSON Schema import (preview only, no save)
+// ---------------------------------------------------------------------------
+
+export interface InferJsonSchemaResponse {
+  yaml_content: string;
+  warnings?: string[];
+}
+
+/** Preview a JSON Schema converted to native YAML, without saving it. */
+export const inferJsonSchema = (params: {
+  json_schema: Record<string, unknown>;
+  name?: string;
+  version?: string;
+}) =>
+  apiFetch<InferJsonSchemaResponse>("/contracts/infer/json-schema", {
     method: "POST",
     body: JSON.stringify(params),
   });
