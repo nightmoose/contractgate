@@ -8641,6 +8641,221 @@ ontology:
     }
 }
 
+/// Playground guard: JSON-Schema-shaped input, and anything that parses to a
+/// contract with no fields, must be rejected with a 422 that tells the
+/// caller the playground expects a YAML contract. Calls `run_playground`
+/// directly — no TestServer, no rate limiter, no auth to exercise here.
+#[cfg(test)]
+mod playground_guard_tests {
+    use axum::body::to_bytes;
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    use serde_json::json;
+
+    use super::super::{run_playground, PlaygroundRequest};
+
+    async fn rejection(yaml_content: &str) -> (StatusCode, String) {
+        let err = run_playground(PlaygroundRequest {
+            yaml_content: yaml_content.to_string(),
+            event: json!({}),
+        })
+        .expect_err("expected the playground to reject this input");
+        let resp = err.into_response();
+        let status = resp.status();
+        let bytes = to_bytes(resp.into_body(), 16 * 1024).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        (status, body["error"].as_str().unwrap().to_string())
+    }
+
+    fn assert_rejected_as_not_yaml(status: StatusCode, message: &str) {
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{message}");
+        assert!(
+            message.contains("playground expects a DataContractGate YAML contract"),
+            "{message}"
+        );
+        assert!(message.contains("version: \"1.0\""), "{message}");
+        // "DataContractGate" itself contains the substring "ContractGate", so
+        // check for a *bare* mention (no "Data" prefix) instead of the
+        // product name being absent altogether.
+        assert!(
+            message
+                .match_indices("ContractGate")
+                .all(|(i, _)| message[..i].ends_with("Data")),
+            "bare \"ContractGate\" mention: {message}"
+        );
+        assert!(!message.contains('\u{2014}'), "no em dashes: {message}");
+    }
+
+    #[tokio::test]
+    async fn json_schema_with_dollar_schema_is_rejected() {
+        let yaml = r#"{
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "type": "object",
+            "properties": { "user_id": { "type": "string" } }
+        }"#;
+        let (status, message) = rejection(yaml).await;
+        assert_rejected_as_not_yaml(status, &message);
+        assert!(message.contains("JSON Schema"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn json_schema_type_object_with_properties_is_rejected() {
+        let yaml = r#"
+type: object
+properties:
+  user_id:
+    type: string
+"#;
+        let (status, message) = rejection(yaml).await;
+        assert_rejected_as_not_yaml(status, &message);
+        assert!(message.contains("JSON Schema"), "{message}");
+    }
+
+    /// The exact bug this guard closes: a JSON Schema that happens to also
+    /// carry top-level `name` and `version` (both valid `Contract` fields)
+    /// used to parse into a contract with an empty ontology and pass every
+    /// event, because `Contract` ignores unknown fields and defaults
+    /// `ontology` to empty.
+    #[tokio::test]
+    async fn json_schema_with_name_and_version_is_rejected() {
+        let yaml = r#"
+name: "user_events"
+version: "1.0"
+type: object
+properties:
+  user_id:
+    type: string
+  event_type:
+    type: string
+"#;
+        let (status, message) = rejection(yaml).await;
+        assert_rejected_as_not_yaml(status, &message);
+        assert!(message.contains("JSON Schema"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn empty_contract_is_rejected() {
+        // Parses fine as a bare `Contract` (ontology/quality/glossary/metrics
+        // all default to empty) but has nothing to validate an event against.
+        let (status, message) = rejection("version: \"1.0\"\nname: bare\n").await;
+        assert_rejected_as_not_yaml(status, &message);
+        assert!(message.contains("ontology field"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn empty_contract_as_json_is_rejected() {
+        let (status, message) = rejection(r#"{"version": "1.0", "name": "bare"}"#).await;
+        assert_rejected_as_not_yaml(status, &message);
+    }
+
+    /// `Contract`'s own doc comment says ontology is optional so "a contract
+    /// that only carries quality rules still parses" — a quality-only
+    /// contract is a deliberately supported shape, not an empty one, so the
+    /// guard must let it through.
+    #[tokio::test]
+    async fn quality_only_contract_is_not_treated_as_empty() {
+        let yaml = r#"
+version: "1.0"
+name: "freshness_only"
+quality:
+  - field: "ingested_at"
+    type: completeness
+"#;
+        let result = run_playground(PlaygroundRequest {
+            yaml_content: yaml.to_string(),
+            event: json!({"ingested_at": "2026-01-01T00:00:00Z"}),
+        });
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn valid_native_contract_passes_and_fails_normally() {
+        let yaml = r#"
+version: "1.0"
+name: "user_events"
+ontology:
+  entities:
+    - name: user_id
+      type: string
+      required: true
+"#;
+        let passing = run_playground(PlaygroundRequest {
+            yaml_content: yaml.to_string(),
+            event: json!({"user_id": "alice"}),
+        })
+        .unwrap();
+        assert!(passing.validation.passed);
+
+        let failing = run_playground(PlaygroundRequest {
+            yaml_content: yaml.to_string(),
+            event: json!({}),
+        })
+        .unwrap();
+        assert!(!failing.validation.passed);
+    }
+
+    /// Regression: a native contract posted as flow-style JSON with a
+    /// nested object field (`properties` on an entity, itself carrying
+    /// `type: object`) must not be mistaken for a JSON Schema document.
+    /// The old substring-search sniff matched `"type"`/`"object"`/
+    /// `"properties"` anywhere in the body, including nested inside
+    /// `ontology.entities`, and rejected contracts like this one.
+    #[tokio::test]
+    async fn valid_native_json_contract_with_nested_object_passes() {
+        let yaml = r#"{"version":"1.0","name":"x","ontology":{"entities":[{"name":"customer","type":"object","properties":[{"name":"id","type":"string"}]}]}}"#;
+        let result = run_playground(PlaygroundRequest {
+            yaml_content: yaml.to_string(),
+            event: json!({"customer": {"id": "cust_1"}}),
+        });
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn valid_odcs_document_passes() {
+        // No `x-contractgate-ontology` extension — Mode B stripped import
+        // maps `schema[].properties[]` into `ontology.entities`, so this is
+        // not an empty contract even though it carries no native `ontology`
+        // key at all.
+        let yaml = include_str!("../tests/fixtures/odcs/minimal-no-ontology.odcs.yaml");
+        let result = run_playground(PlaygroundRequest {
+            yaml_content: yaml.to_string(),
+            event: json!({"order_id": "ord_1", "amount": 10, "status": "open"}),
+        });
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn shipped_playground_example_passes() {
+        let yaml = include_str!("../contracts/examples/user_events.yaml");
+        let result = run_playground(PlaygroundRequest {
+            yaml_content: yaml.to_string(),
+            event: json!({
+                "user_id": "alice_01",
+                "event_type": "click",
+                "timestamp": 1712000000
+            }),
+        });
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn shipped_starter_contracts_pass() {
+        for filename in ["rest_event.yaml", "kafka_event.yaml", "dbt_model.yaml"] {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("contracts")
+                .join("starters")
+                .join(filename);
+            let yaml = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("failed to read {filename}: {e}"));
+            let result = run_playground(PlaygroundRequest {
+                yaml_content: yaml,
+                event: json!({}),
+            });
+            assert!(result.is_ok(), "{filename}: {result:?}");
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // POST /v1/sandbox/key (migration 062) — router-level, requires DATABASE_URL
 // ---------------------------------------------------------------------------
