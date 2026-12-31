@@ -328,6 +328,7 @@ fn build_openapi() -> String {
                 "name": "X-Api-Key",
                 "in": "header",
                 "required": true,
+                "description": "Also accepted as `Authorization: Bearer <key>`; see ApiKeyAuth.",
                 "schema": { "type": "string" }
               },
               {
@@ -444,6 +445,7 @@ fn build_openapi() -> String {
                 "name": "X-Api-Key",
                 "in": "header",
                 "required": true,
+                "description": "Also accepted as `Authorization: Bearer <key>`; see ApiKeyAuth.",
                 "schema": { "type": "string" }
               },
               {
@@ -600,7 +602,8 @@ fn build_openapi() -> String {
           "ApiKeyAuth": {
             "type": "apiKey",
             "in": "header",
-            "name": "X-Api-Key"
+            "name": "X-Api-Key",
+            "description": "A DataContractGate API key (cg_live_… / cg_test_…). Also accepted as `Authorization: Bearer <key>` — both spellings validate identically (same expiry, sandbox allowlist, rate limit and contract restrictions). Sending both headers with different keys returns 400. `Authorization: Bearer` with a Supabase session JWT (dashboard) is a separate, unrelated credential."
           }
         }
       }

@@ -1,6 +1,6 @@
 # Authentication Reference
 
-**Last updated:** 2026-12-08 (sign-up and sign-in activity alerts)
+**Last updated:** 2026-12-30 (RFC-125: DB-backed API keys also accepted as `Authorization: Bearer`)
 
 DataContractGate's Rust backend supports two authentication mechanisms for the
 management API: a Supabase Bearer JWT and a DB-backed API key.  The validation
@@ -37,6 +37,22 @@ Send the raw key on every API request as:
 ```
 x-api-key: cg_live_<48 hex chars>
 ```
+
+or, equivalently (RFC-125):
+
+```
+Authorization: Bearer cg_live_<48 hex chars>
+```
+
+Both spellings run through the same validation: the same cache, expiry,
+sandbox route allowlist, rate limit, `allowed_contract_ids` restriction and
+auth-failure limiting. A request that sends both headers with **different**
+keys gets 400; a Bearer value that merely *looks* like a key (`cg_live_…` /
+`cg_test_…`) but fails validation gets 401, the same as a bad `x-api-key` —
+it never falls through to the JWT path or to dev-mode's no-auth bypass.
+`api_request_log` and the structured request-log line record the same
+12-character key prefix regardless of which header carried it; the raw key
+and any JWT are never logged either way.
 
 Each key row stores its owning `org_id`.  All management API calls are
 automatically scoped to that org.  See [Key Management reference](./key-management-reference.md)
@@ -333,9 +349,11 @@ On hosted Supabase, where `pg_net` and `pg_cron` are available, `pg_cron` runs `
 
 ## Summary: resolution order
 
-1. **DB-backed API key** (`x-api-key`): org from the key row (authoritative).
-2. **Bearer JWT** (`Authorization: Bearer`): org from the Supabase user's
-   primary org membership (authoritative).
+1. **DB-backed API key**, sent as `x-api-key` or as
+   `Authorization: Bearer cg_live_…` / `cg_test_…` (RFC-125): org from the key
+   row (authoritative). Both headers present with different keys → 400.
+2. **Bearer JWT** (`Authorization: Bearer <non-key-shaped token>`): org from
+   the Supabase user's primary org membership (authoritative).
 3. **Dev mode** (`CONTRACTGATE_DEV_NO_AUTH=1`, local only): no auth; `x-org-id`
    header trusted for org context. Never enabled in production.
 

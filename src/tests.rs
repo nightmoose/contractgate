@@ -4307,6 +4307,38 @@ mod request_visibility_tests {
         );
     }
 
+    /// (b2, RFC-125) The same key-shaped credential sent as
+    /// `Authorization: Bearer` instead of `x-api-key` is logged with the
+    /// identical 12-char prefix, and the full key still never appears.
+    #[tokio::test]
+    async fn v1_calls_log_the_same_key_prefix_via_bearer_as_via_x_api_key() {
+        let contract_id = "00000000-0000-0000-0000-000000000000";
+        let path = format!("/v1/contracts/{contract_id}/version");
+        let state = Arc::new(AppState::new(dead_pool(), false, None, None));
+        let server = make_server(state.clone());
+        let fake_key = "cg_live_b6f5d3a9c1e2f0001122334455";
+
+        let (buf, _guard) = capturing_subscriber();
+
+        let resp = server
+            .get(&path)
+            .add_header("authorization", format!("Bearer {fake_key}"))
+            .await;
+        assert_eq!(resp.status_code(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            state.write_queue.submitted_count(),
+            1,
+            "a 401 /v1/* call authenticated via Bearer must still enqueue a row"
+        );
+
+        let logs = buf.text();
+        assert!(logs.contains("key_prefix=cg_live_b6f5"), "{logs}");
+        assert!(
+            !logs.contains(fake_key),
+            "the full API key must never appear in logs: {logs}"
+        );
+    }
+
     /// (c) A non-`/v1/*`, unauthenticated, non-excluded API call now
     /// enqueues a row too (with no `org_id`/`key_prefix`) — this is the bug
     /// this fix closes: previously only `/v1/*` calls ever reached
@@ -7568,6 +7600,104 @@ mod launch_guard_tests {
     }
 }
 
+/// RFC-125: `require_api_key` merging `Authorization: Bearer cg_…` with
+/// `x-api-key`. No live DB needed here — a key-shaped value always reaches
+/// `verify_against_db`, which fails against the dead pool exactly the same
+/// way a bad key does against a real one (401, not cached as transient), so
+/// these only need to prove routing and the conflict/precedence rules.
+/// Acceptance of a *valid* key via Bearer is covered by the DB-backed
+/// `bearer_api_key_db_tests` below.
+#[cfg(test)]
+mod bearer_api_key_no_db_tests {
+    use std::sync::Arc;
+
+    use axum::http::StatusCode;
+    use axum::middleware;
+    use axum::routing::get;
+    use axum::Router;
+    use axum_test::TestServer;
+
+    use super::super::{require_api_key, AppState};
+
+    fn dead_pool() -> sqlx::PgPool {
+        sqlx::PgPool::connect_lazy("postgres://invalid:5432/none").expect("lazy connect")
+    }
+
+    fn server() -> TestServer {
+        let state = Arc::new(AppState::new(dead_pool(), false, None, None));
+        let app = Router::new()
+            .route("/contracts", get(|| async { "ok" }))
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                require_api_key,
+            ))
+            .with_state(state);
+        TestServer::new(app)
+    }
+
+    /// A well-formed `cg_live_…` key in the Bearer slot is routed into the
+    /// same validation branch as `x-api-key` — against the dead pool that
+    /// means the same transient-DB-error 401, not the old `ApiKeyInBearer`
+    /// hint (which no longer exists) and not a JWT-decode error.
+    #[tokio::test]
+    async fn well_formed_bearer_api_key_is_routed_to_api_key_validation() {
+        let res = server()
+            .get("/contracts")
+            .add_header("authorization", "Bearer cg_live_b6f5d3a9c1e2f0001122334455")
+            .await;
+        assert_eq!(res.status_code(), StatusCode::UNAUTHORIZED);
+    }
+
+    /// A Bearer value that is *not* API-key-shaped (no `cg_live_`/`cg_test_`
+    /// prefix) keeps the existing JWT path untouched: with no JWKS/HS256
+    /// configured, that path rejects with a plain 401, same as before this
+    /// change.
+    #[tokio::test]
+    async fn non_key_shaped_bearer_still_falls_through_to_the_unchanged_jwt_path() {
+        let res = server()
+            .get("/contracts")
+            .add_header("authorization", "Bearer not.a.key.or.jwt")
+            .await;
+        assert_eq!(res.status_code(), StatusCode::UNAUTHORIZED);
+    }
+
+    /// `x-api-key` and a *different* Bearer API key present together is a
+    /// client error, not a silent pick of one or the other.
+    #[tokio::test]
+    async fn conflicting_headers_with_different_keys_return_400() {
+        let res = server()
+            .get("/contracts")
+            .add_header(
+                "x-api-key",
+                "cg_live_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            )
+            .add_header(
+                "authorization",
+                "Bearer cg_live_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            )
+            .await;
+        assert_eq!(res.status_code(), StatusCode::BAD_REQUEST);
+    }
+
+    /// The same key in both headers is not a conflict — it reaches the
+    /// normal validation branch (and fails there the same way `x-api-key`
+    /// alone would against this dead pool).
+    #[tokio::test]
+    async fn same_key_in_both_headers_is_not_a_conflict() {
+        let key = "cg_live_cccccccccccccccccccccccccccccccccccccccccccccccc";
+        let res = server()
+            .get("/contracts")
+            .add_header("x-api-key", key)
+            .add_header("authorization", format!("Bearer {key}"))
+            .await;
+        assert_eq!(
+            res.status_code(),
+            StatusCode::UNAUTHORIZED,
+            "same key on both headers must reach key validation, not the 400 conflict path"
+        );
+    }
+}
+
 /// Per-run quarantine counts. Requires a database migrated through 049.
 #[cfg(test)]
 mod quarantine_batch {
@@ -9400,6 +9530,195 @@ mod sandbox_key_tests {
         assert!(
             version_gone.is_none(),
             "stable contract_versions row must be deleted along with the sandbox org"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// RFC-125: Authorization: Bearer cg_… accepted wherever x-api-key is —
+// full-stack tests against a real DB-backed key. Mints go through the
+// existing sandbox endpoint (no manual INSERT needed) so these only add the
+// Bearer-specific assertions: same org either way, both headers agreeing is
+// not a conflict, disagreeing keys are 400, and a revoked/expired key fails
+// via Bearer exactly like it would via x-api-key.
+// ---------------------------------------------------------------------------
+#[cfg(test)]
+mod bearer_api_key_db_tests {
+    use axum_test::TestServer;
+    use serde_json::Value;
+    use std::sync::Arc;
+    use uuid::Uuid;
+
+    use super::super::{build_router, AppState};
+
+    async fn pool() -> sqlx::PgPool {
+        let db_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
+        sqlx::PgPool::connect(&db_url).await.expect("connect")
+    }
+
+    fn server_for(pool: sqlx::PgPool) -> TestServer {
+        let state = Arc::new(AppState::new(pool, false, None, None));
+        TestServer::new(build_router(state))
+    }
+
+    fn body_of(res: &axum_test::TestResponse) -> Value {
+        res.json::<Value>()
+    }
+
+    fn fresh_ip() -> String {
+        Uuid::new_v4().to_string()
+    }
+
+    /// Mint a real sandbox key via the existing zero-signup endpoint — the
+    /// same key-generation and storage path a permanent key uses, just
+    /// without the signup step. Returns the raw key and its org id.
+    async fn mint_key(server: &TestServer) -> (String, Uuid) {
+        let res = server
+            .post("/v1/sandbox/key")
+            .add_header("fly-client-ip", fresh_ip())
+            .await;
+        assert_eq!(
+            res.status_code(),
+            axum::http::StatusCode::CREATED,
+            "{}",
+            res.text()
+        );
+        let body = body_of(&res);
+        (
+            body["api_key"].as_str().unwrap().to_string(),
+            body["org_id"].as_str().unwrap().parse().unwrap(),
+        )
+    }
+
+    async fn cleanup_org(pool: &sqlx::PgPool, org_id: Uuid) {
+        sqlx::query("UPDATE orgs SET expires_at = now() - interval '1 second' WHERE id = $1")
+            .bind(org_id)
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query("SELECT public.cleanup_expired_sandbox_orgs()")
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Postgres migrated through 062"]
+    async fn same_key_via_either_header_resolves_to_the_same_org() {
+        let pool = pool().await;
+        let server = server_for(pool.clone());
+        let (api_key, org_id) = mint_key(&server).await;
+
+        let via_x_api_key = server.get("/me").add_header("x-api-key", &api_key).await;
+        assert_eq!(via_x_api_key.status_code(), axum::http::StatusCode::OK);
+        let via_bearer = server
+            .get("/me")
+            .add_header("authorization", format!("Bearer {api_key}"))
+            .await;
+        assert_eq!(
+            via_bearer.status_code(),
+            axum::http::StatusCode::OK,
+            "{}",
+            via_bearer.text()
+        );
+
+        let a = body_of(&via_x_api_key);
+        let b = body_of(&via_bearer);
+        assert_eq!(a["org_id"], b["org_id"]);
+        assert_eq!(a["org_id"], org_id.to_string());
+        assert_eq!(b["auth"], "api_key");
+
+        cleanup_org(&pool, org_id).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Postgres migrated through 062"]
+    async fn same_key_on_both_headers_at_once_is_accepted() {
+        let pool = pool().await;
+        let server = server_for(pool.clone());
+        let (api_key, org_id) = mint_key(&server).await;
+
+        let res = server
+            .get("/me")
+            .add_header("x-api-key", &api_key)
+            .add_header("authorization", format!("Bearer {api_key}"))
+            .await;
+        assert_eq!(
+            res.status_code(),
+            axum::http::StatusCode::OK,
+            "{}",
+            res.text()
+        );
+        assert_eq!(body_of(&res)["org_id"], org_id.to_string());
+
+        cleanup_org(&pool, org_id).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Postgres migrated through 062"]
+    async fn different_keys_across_headers_return_400() {
+        let pool = pool().await;
+        let server = server_for(pool.clone());
+        let (key_a, org_a) = mint_key(&server).await;
+        let (key_b, org_b) = mint_key(&server).await;
+
+        let res = server
+            .get("/me")
+            .add_header("x-api-key", &key_a)
+            .add_header("authorization", format!("Bearer {key_b}"))
+            .await;
+        assert_eq!(
+            res.status_code(),
+            axum::http::StatusCode::BAD_REQUEST,
+            "{}",
+            res.text()
+        );
+
+        cleanup_org(&pool, org_a).await;
+        cleanup_org(&pool, org_b).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Postgres migrated through 062"]
+    async fn revoked_key_via_bearer_is_401_same_as_x_api_key() {
+        let pool = pool().await;
+        let server = server_for(pool.clone());
+        let (api_key, org_id) = mint_key(&server).await;
+
+        sqlx::query("UPDATE api_keys SET revoked_at = now() WHERE org_id = $1")
+            .bind(org_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let res = server
+            .get("/me")
+            .add_header("authorization", format!("Bearer {api_key}"))
+            .await;
+        assert_eq!(
+            res.status_code(),
+            axum::http::StatusCode::UNAUTHORIZED,
+            "{}",
+            res.text()
+        );
+
+        cleanup_org(&pool, org_id).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Postgres migrated through 062"]
+    async fn malformed_bearer_api_key_is_401_not_500_or_jwt_error() {
+        let server = server_for(pool().await);
+
+        let res = server
+            .get("/me")
+            .add_header("authorization", "Bearer cg_live_not_a_real_key")
+            .await;
+        assert_eq!(
+            res.status_code(),
+            axum::http::StatusCode::UNAUTHORIZED,
+            "{}",
+            res.text()
         );
     }
 }

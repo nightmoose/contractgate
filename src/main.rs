@@ -1787,99 +1787,119 @@ async fn require_api_key(
     mut request: Request,
     next: Next,
 ) -> Result<axum::response::Response, error::AppError> {
-    // RFC-039: Bearer JWT wins — used by the dashboard after Supabase sign-in.
-    // Hard-reject on a bad token so clients see the real error (expired, invalid
-    // signature) rather than silently falling through to a 401 about x-api-key.
-    if let Some(bearer) = request
+    let bearer = request
         .headers()
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
-        .map(str::to_owned)
-    {
-        // An API key (cg_live_… / cg_test_…) in the Bearer slot is a common
-        // mistake; it can never verify as a JWT, so say where it belongs.
-        if bearer.starts_with("cg_") {
-            tracing::debug!("API key presented in the Authorization Bearer slot");
-            if let Some(blocked) = auth_failure_block(&state, request.headers()) {
-                return Err(blocked);
-            }
-            return Err(error::AppError::ApiKeyInBearer);
-        }
-        // RFC-052: load the live JWKS snapshot (lock-free ArcSwap read).
-        let jwks_guard = state.supabase_jwks.load();
-        let hs256 = state.jwt_hs256_secret.as_deref();
-        if jwks_guard.as_ref().is_some() || hs256.is_some() {
-            let empty = jsonwebtoken::jwk::JwkSet { keys: vec![] };
-            let jwks = jwks_guard.as_ref().as_ref().unwrap_or(&empty);
-            // First verification attempt with the current key set.
-            let result = jwt_auth::verify_supabase_jwt(&bearer, jwks, hs256, &state.db).await;
+        .map(str::to_owned);
 
-            // On NoMatchingKey, attempt a debounced out-of-band refresh and
-            // retry once.  This makes key rotation near-instant instead of
-            // waiting up to 10 min for the next periodic tick.
-            let result = match result {
-                Err(jwt_auth::JwtAuthError::NoMatchingKey) => {
-                    if maybe_refresh_jwks_on_unknown_kid(&state).await {
-                        let new_guard = state.supabase_jwks.load();
-                        if let Some(new_jwks) = new_guard.as_ref() {
-                            jwt_auth::verify_supabase_jwt(&bearer, new_jwks, hs256, &state.db).await
-                        } else {
-                            Err(jwt_auth::JwtAuthError::NoMatchingKey)
-                        }
-                    } else {
-                        Err(jwt_auth::JwtAuthError::NoMatchingKey)
-                    }
-                }
-                other => other,
-            };
-
-            match result {
-                Ok(validated) => {
-                    // RFC-043 fix-1: key by user_id, not api_key_id (nil UUID).
-                    // api_key_id = Uuid::nil() is the "JWT session" sentinel used
-                    // in audit logs — it must not double as a rate-limit key or
-                    // every dashboard user shares one global bucket.
-                    let outcome = state.rate_limiter.check(
-                        // real Supabase user UUID; jwt_auth always sets this for a
-                        // session key, so the fallback is unreachable in practice.
-                        validated.user_id.unwrap_or(validated.api_key_id),
-                        Some(500),
-                        Some(2_000),
-                    );
-                    if !outcome.allowed {
-                        return Err(error::AppError::RateLimitExceeded(outcome));
-                    }
-                    // Same reuse as the API-key path below.
-                    let org_id = validated.org_id;
-                    request.extensions_mut().insert(outcome.clone());
-                    request.extensions_mut().insert(validated);
-                    request_log::record_resolved_org(&request, org_id);
-                    return Ok(with_rate_limit_headers(next.run(request).await, &outcome));
-                }
-                Err(e) => {
-                    tracing::debug!("JWT verification failed: {e}");
-                    if let Some(blocked) = auth_failure_block(&state, request.headers()) {
-                        return Err(blocked);
-                    }
-                    return Err(error::AppError::Unauthorized);
-                }
-            }
-        } else {
-            tracing::debug!("Bearer token received but JWKS not loaded — rejecting");
-            if let Some(blocked) = auth_failure_block(&state, request.headers()) {
-                return Err(blocked);
-            }
-            return Err(error::AppError::Unauthorized);
-        }
-    }
-
-    let provided = request
+    let x_api_key = request
         .headers()
         .get("x-api-key")
         .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_owned();
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned);
+
+    // RFC-125: a `cg_live_…` / `cg_test_…` key sent as `Authorization: Bearer`
+    // is the same credential as `x-api-key` — merge them here so every
+    // downstream check (cache, expiry, sandbox allowlist, rate limit,
+    // contract restrictions, failure limiting, request logging) sees one
+    // value and treats both spellings identically. A Bearer value that is
+    // not API-key-shaped is left alone for the JWT path below, unchanged.
+    let bearer_api_key = bearer
+        .as_deref()
+        .filter(|b| api_key_auth::looks_like_api_key(b));
+
+    let provided_api_key = match (x_api_key.as_deref(), bearer_api_key) {
+        (Some(x), Some(b)) if x != b => {
+            return Err(error::AppError::BadRequest(
+                "x-api-key and the Authorization Bearer API key disagree; send the same key once"
+                    .into(),
+            ));
+        }
+        (Some(x), _) => Some(x.to_owned()),
+        (None, Some(b)) => Some(b.to_owned()),
+        (None, None) => None,
+    };
+
+    // RFC-039: Bearer JWT wins when no API-key-shaped credential was found —
+    // used by the dashboard after Supabase sign-in. Hard-reject on a bad
+    // token so clients see the real error (expired, invalid signature)
+    // rather than silently falling through to a 401 about x-api-key.
+    if provided_api_key.is_none() {
+        if let Some(bearer) = bearer {
+            // RFC-052: load the live JWKS snapshot (lock-free ArcSwap read).
+            let jwks_guard = state.supabase_jwks.load();
+            let hs256 = state.jwt_hs256_secret.as_deref();
+            if jwks_guard.as_ref().is_some() || hs256.is_some() {
+                let empty = jsonwebtoken::jwk::JwkSet { keys: vec![] };
+                let jwks = jwks_guard.as_ref().as_ref().unwrap_or(&empty);
+                // First verification attempt with the current key set.
+                let result = jwt_auth::verify_supabase_jwt(&bearer, jwks, hs256, &state.db).await;
+
+                // On NoMatchingKey, attempt a debounced out-of-band refresh and
+                // retry once.  This makes key rotation near-instant instead of
+                // waiting up to 10 min for the next periodic tick.
+                let result = match result {
+                    Err(jwt_auth::JwtAuthError::NoMatchingKey) => {
+                        if maybe_refresh_jwks_on_unknown_kid(&state).await {
+                            let new_guard = state.supabase_jwks.load();
+                            if let Some(new_jwks) = new_guard.as_ref() {
+                                jwt_auth::verify_supabase_jwt(&bearer, new_jwks, hs256, &state.db)
+                                    .await
+                            } else {
+                                Err(jwt_auth::JwtAuthError::NoMatchingKey)
+                            }
+                        } else {
+                            Err(jwt_auth::JwtAuthError::NoMatchingKey)
+                        }
+                    }
+                    other => other,
+                };
+
+                match result {
+                    Ok(validated) => {
+                        // RFC-043 fix-1: key by user_id, not api_key_id (nil UUID).
+                        // api_key_id = Uuid::nil() is the "JWT session" sentinel used
+                        // in audit logs — it must not double as a rate-limit key or
+                        // every dashboard user shares one global bucket.
+                        let outcome = state.rate_limiter.check(
+                            // real Supabase user UUID; jwt_auth always sets this for a
+                            // session key, so the fallback is unreachable in practice.
+                            validated.user_id.unwrap_or(validated.api_key_id),
+                            Some(500),
+                            Some(2_000),
+                        );
+                        if !outcome.allowed {
+                            return Err(error::AppError::RateLimitExceeded(outcome));
+                        }
+                        // Same reuse as the API-key path below.
+                        let org_id = validated.org_id;
+                        request.extensions_mut().insert(outcome.clone());
+                        request.extensions_mut().insert(validated);
+                        request_log::record_resolved_org(&request, org_id);
+                        return Ok(with_rate_limit_headers(next.run(request).await, &outcome));
+                    }
+                    Err(e) => {
+                        tracing::debug!("JWT verification failed: {e}");
+                        if let Some(blocked) = auth_failure_block(&state, request.headers()) {
+                            return Err(blocked);
+                        }
+                        return Err(error::AppError::Unauthorized);
+                    }
+                }
+            } else {
+                tracing::debug!("Bearer token received but JWKS not loaded — rejecting");
+                if let Some(blocked) = auth_failure_block(&state, request.headers()) {
+                    return Err(blocked);
+                }
+                return Err(error::AppError::Unauthorized);
+            }
+        }
+    }
+
+    let provided = provided_api_key.unwrap_or_default();
 
     // RFC-066: explicit local-dev escape hatch — pass through unauthenticated.
     // Never set in production (defaults off).

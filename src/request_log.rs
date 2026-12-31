@@ -14,12 +14,13 @@
 //! stack.
 //!
 //! `key_prefix` never needs that trick: it is read directly off the
-//! `x-api-key` header, which is still on the request at this outer layer,
-//! regardless of whether auth ultimately accepts or rejects it. Only the
-//! first 12 characters are kept (`cg_live_`/`cg_test_` + 4 hex chars) — long
-//! enough to recognise which key made a call, far too short to ever be
-//! usable as a credential. The raw key, the `Authorization` header, and
-//! request/response bodies are never logged or persisted here.
+//! `x-api-key` header, or (RFC-125) an `Authorization: Bearer` value shaped
+//! like a DataContractGate key, both still on the request at this outer
+//! layer regardless of whether auth ultimately accepts or rejects them. Only
+//! the first 12 characters are kept (`cg_live_`/`cg_test_` + 4 hex chars) —
+//! long enough to recognise which key made a call, far too short to ever be
+//! usable as a credential. The raw key, a Supabase JWT, and request/response
+//! bodies are never logged or persisted here.
 
 use axum::{
     extract::{MatchedPath, Request, State},
@@ -80,17 +81,33 @@ fn is_excluded_from_api_request_log(path: &str) -> bool {
         .any(|ext| path.ends_with(ext))
 }
 
-/// Extract a safe, non-secret prefix from the `x-api-key` header, if present
-/// and shaped like a DataContractGate key. Never returns anything beyond the
-/// first 12 characters, and never looks at `Authorization`.
-fn key_prefix_from_headers(headers: &axum::http::HeaderMap) -> Option<String> {
-    let raw = headers.get("x-api-key")?.to_str().ok()?;
-    let looks_like_key = raw.starts_with("cg_live_") || raw.starts_with("cg_test_");
-    if looks_like_key && raw.len() >= KEY_PREFIX_LEN {
+/// Extract a safe, non-secret prefix from `raw` if it is shaped like a
+/// DataContractGate key. Never returns anything beyond the first 12
+/// characters.
+fn api_key_prefix(raw: &str) -> Option<String> {
+    if crate::api_key_auth::looks_like_api_key(raw) && raw.len() >= KEY_PREFIX_LEN {
         Some(raw[..KEY_PREFIX_LEN].to_string())
     } else {
         None
     }
+}
+
+/// Extract a safe, non-secret prefix from the `x-api-key` header or, failing
+/// that, an `Authorization: Bearer` value shaped like a DataContractGate key
+/// (RFC-125) — the same credential `require_api_key` accepts in either slot.
+/// A Bearer JWT never matches this shape, so it is never logged. Prefers
+/// `x-api-key` when both headers carry a key, same as the auth middleware.
+fn key_prefix_from_headers(headers: &axum::http::HeaderMap) -> Option<String> {
+    if let Some(raw) = headers.get("x-api-key").and_then(|v| v.to_str().ok()) {
+        if let Some(prefix) = api_key_prefix(raw) {
+            return Some(prefix);
+        }
+    }
+    let bearer = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))?;
+    api_key_prefix(bearer)
 }
 
 /// Record the org an auth middleware resolved for this request, so the
@@ -198,6 +215,12 @@ mod tests {
         headers
     }
 
+    fn headers_with_bearer(value: &str) -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("authorization", format!("Bearer {value}").parse().unwrap());
+        headers
+    }
+
     #[test]
     fn key_prefix_extracts_exactly_12_chars_and_never_the_full_key() {
         let full_key = "cg_live_b6f5d3a9c1e2f0001122334455";
@@ -224,6 +247,43 @@ mod tests {
         );
         // Shorter than the 12-char prefix: nothing safe to report.
         assert_eq!(key_prefix_from_headers(&headers_with("cg_live_ab")), None);
+    }
+
+    // -----------------------------------------------------------------------
+    // RFC-125: the same key is logged identically via either header
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn key_prefix_reads_a_bearer_api_key_when_x_api_key_is_absent() {
+        let full_key = "cg_live_b6f5d3a9c1e2f0001122334455";
+        assert_eq!(
+            key_prefix_from_headers(&headers_with_bearer(full_key)),
+            Some("cg_live_b6f5".to_string())
+        );
+    }
+
+    #[test]
+    fn key_prefix_never_reads_a_bearer_jwt() {
+        // A Supabase session JWT never has the `cg_live_`/`cg_test_` shape,
+        // so it must never be mistaken for an API key and logged.
+        let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.signature";
+        assert_eq!(key_prefix_from_headers(&headers_with_bearer(jwt)), None);
+    }
+
+    #[test]
+    fn key_prefix_prefers_x_api_key_when_both_headers_are_present() {
+        let mut headers = headers_with("cg_live_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        headers.insert(
+            "authorization",
+            "Bearer cg_live_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                .parse()
+                .unwrap(),
+        );
+        assert_eq!(
+            key_prefix_from_headers(&headers),
+            Some("cg_live_aaaa".to_string()),
+            "x-api-key is the logged source of truth when both are present"
+        );
     }
 
     #[test]
