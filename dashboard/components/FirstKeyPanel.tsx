@@ -8,17 +8,33 @@
  *
  * Mounted once from ClientOrgProvider (root layout), so it runs regardless
  * of which page an auth redirect (including a preserved `next` path) lands
- * the user on. Gated to skip: demo mode, logged-out visitors, /auth pages,
- * and anyone who isn't the owner of their primary org — non-owners (e.g. an
- * invited member) and sandbox/demo sessions can never be eligible, so there
- * is no point calling the bootstrap endpoint for them.
+ * the user on. The root layout itself never remounts on a client-side
+ * navigation, so this component tracks sign-in/out itself instead of
+ * trusting only the layout's one-time VisitorSession value:
+ *   - /auth/login signs in via this same browser's Supabase client
+ *     (signInWithPassword), which fires onAuthStateChange directly.
+ *   - /auth/confirm verifies the token in a server action and redirects;
+ *     the session cookie changes without this client ever calling an auth
+ *     method, so onAuthStateChange alone would miss it. Re-checking
+ *     getUser() on every navigation (pathname change) catches that case.
+ * Once a signed-in user id is known, the actual eligibility-check-and-render
+ * logic lives in a child keyed on that id, so a sign-out or a switch to a
+ * different user remounts it: useOrg()/useBrand() resolve fresh instead of
+ * carrying over whoever was signed in when the layout first mounted, and
+ * any previously displayed key is cleared along with the remount.
+ *
+ * Gated to skip: demo mode, logged-out visitors, /auth pages, and anyone
+ * who isn't the owner of their primary org — non-owners (e.g. an invited
+ * member) can never be eligible, so there is no point calling the bootstrap
+ * endpoint for them.
  *
  * POST /api/keys/bootstrap is the source of truth for eligibility (migration
  * 064's bootstrap_signup_key, re-checked server-side under an advisory
  * lock); this component only decides whether to ask and how to render the
  * answer. It is safe to call repeatedly — a second call for an org that
  * already has an automatic key just returns `{ issued: false, reason:
- * "already_issued" }` and nothing new is shown.
+ * "already_issued" }` and nothing is shown here; a user who missed the
+ * one-time reveal recovers it from Account instead (see app/account/page.tsx).
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -26,17 +42,10 @@ import { usePathname } from "next/navigation";
 import { DEMO_MODE } from "@/lib/demo";
 import { useOrg } from "@/lib/org";
 import { useBrand } from "@/components/BrandProvider";
-import { useVisitorAuthed } from "@/components/VisitorSession";
+import { createClient } from "@/lib/supabase/client";
 import { buildFirstKeyScript, resolveScriptApiBase } from "@/lib/first-key-script";
 
-type PanelState =
-  | { kind: "hidden" }
-  | { kind: "issued"; rawKey: string; keyPrefix: string }
-  | { kind: "already"; keyPrefix: string | null };
-
-function dismissedStorageKey(orgId: string): string {
-  return `cg_first_key_ack_${orgId}`;
-}
+type PanelState = { kind: "hidden" } | { kind: "issued"; rawKey: string; keyPrefix: string };
 
 function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
@@ -55,28 +64,64 @@ function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) 
   );
 }
 
+/**
+ * The live signed-in user id, from Supabase's own auth state rather than the
+ * root layout's one-time render. undefined = not resolved yet, null = signed
+ * out. Re-subscribes (and re-checks getUser()) on every navigation so a
+ * session established server-side (email confirm) is picked up even though
+ * this client never called an auth method for it.
+ */
+function useLiveAuthUserId(): string | null | undefined {
+  const pathname = usePathname();
+  const [userId, setUserId] = useState<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    const supabase = createClient();
+    let cancelled = false;
+
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!cancelled) setUserId(user?.id ?? null);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUserId(session?.user?.id ?? null);
+    });
+
+    return () => {
+      cancelled = true;
+      subscription.unsubscribe();
+    };
+  }, [pathname]);
+
+  return userId;
+}
+
 export default function FirstKeyPanel() {
+  const userId = useLiveAuthUserId();
+  if (DEMO_MODE || !userId) return null;
+  // Keyed on the signed-in user: a sign-out unmounts this (clearing any
+  // displayed key) and a different user mounts a fresh instance that
+  // resolves its own org/brand instead of a stale one.
+  return <FirstKeyPanelForUser key={userId} />;
+}
+
+function FirstKeyPanelForUser() {
   const pathname = usePathname() || "/";
-  const authed = useVisitorAuthed();
   const { org, loading: orgLoading } = useOrg();
   const brand = useBrand();
 
   const [state, setState] = useState<PanelState>({ kind: "hidden" });
-  const [replacing, setReplacing] = useState(false);
   const attemptedForOrg = useRef<string | null>(null);
 
   const onAuthPage = pathname.startsWith("/auth");
-  const eligibleToAsk =
-    !DEMO_MODE && !onAuthPage && authed !== false && !orgLoading && org?.role === "owner";
+  const eligibleToAsk = !onAuthPage && !orgLoading && org?.role === "owner";
 
   useEffect(() => {
     if (!eligibleToAsk || !org) return;
     if (attemptedForOrg.current === org.org_id) return;
     attemptedForOrg.current = org.org_id;
-
-    if (typeof window !== "undefined" && window.sessionStorage.getItem(dismissedStorageKey(org.org_id))) {
-      return;
-    }
 
     (async () => {
       try {
@@ -88,83 +133,18 @@ export default function FirstKeyPanel() {
         const data = await res.json();
         if (data.issued) {
           setState({ kind: "issued", rawKey: data.raw_key, keyPrefix: data.key_prefix });
-        } else if (data.reason === "already_issued") {
-          setState({ kind: "already", keyPrefix: data.key_prefix ?? null });
         }
-        // Every other reason (not_owner, sandbox_org, before_rollout,
-        // org_has_keys, feature_disabled, unavailable, ...) stays hidden.
+        // Every other reason (already_issued, not_owner, sandbox_org,
+        // before_rollout, org_has_keys, feature_disabled, unavailable, ...)
+        // stays hidden. Account's "Missed your starter key?" is the recovery
+        // path for already_issued.
       } catch {
-        // Network error — stay hidden. Account page remains the fallback.
+        // Network error, stay hidden. Account page remains the fallback.
       }
     })();
   }, [eligibleToAsk, org]);
 
-  async function handleReplace() {
-    if (!org) return;
-    if (!window.confirm("Replace your starter key? The current one stops working within 60 seconds.")) {
-      return;
-    }
-    setReplacing(true);
-    try {
-      const res = await fetch("/api/keys/bootstrap", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ replace: true }),
-      });
-      const data = await res.json();
-      if (data.issued) {
-        setState({ kind: "issued", rawKey: data.raw_key, keyPrefix: data.key_prefix });
-      }
-    } catch {
-      // Leave the "already shown" banner up — the Account page can still revoke/recreate.
-    } finally {
-      setReplacing(false);
-    }
-  }
-
-  function dismissAlready() {
-    if (org && typeof window !== "undefined") {
-      window.sessionStorage.setItem(dismissedStorageKey(org.org_id), "1");
-    }
-    setState({ kind: "hidden" });
-  }
-
   if (state.kind === "hidden") return null;
-
-  if (state.kind === "already") {
-    return (
-      <div className="fixed bottom-4 right-4 z-50 w-full max-w-sm bg-[#0f1117] border border-[#1f2937] rounded-xl shadow-2xl p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-sm font-medium text-slate-200">Your first key was already shown</p>
-            <p className="text-xs text-slate-500 mt-1">
-              {state.keyPrefix ? <>Starts with <code className="text-slate-400">{state.keyPrefix}</code>. </> : null}
-              It can only be displayed once. Find it in Account, or replace it.
-            </p>
-          </div>
-          <button
-            onClick={dismissAlready}
-            className="text-slate-500 hover:text-slate-300 text-lg leading-none"
-            aria-label="Dismiss"
-          >
-            ×
-          </button>
-        </div>
-        <div className="mt-3 flex items-center gap-3">
-          <button
-            onClick={handleReplace}
-            disabled={replacing}
-            className="text-xs px-3 py-1.5 rounded bg-[#1f2937] hover:bg-[#374151] text-slate-200 font-medium disabled:opacity-50"
-          >
-            {replacing ? "Replacing…" : "Replace this key"}
-          </button>
-          <a href="/account" className="text-xs text-slate-500 hover:text-slate-300">
-            Go to Account →
-          </a>
-        </div>
-      </div>
-    );
-  }
 
   const apiBase = resolveScriptApiBase(process.env.NEXT_PUBLIC_API_URL);
   const script = buildFirstKeyScript({ apiBase, brand, rawKey: state.rawKey });
@@ -172,12 +152,19 @@ export default function FirstKeyPanel() {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-      <div className="w-full max-w-2xl bg-[#0f1117] border border-[#1f2937] rounded-2xl shadow-2xl overflow-hidden">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="first-key-panel-title"
+        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-[#0f1117] border border-[#1f2937] rounded-2xl shadow-2xl"
+      >
         <div className="flex items-start justify-between px-6 py-4 border-b border-[#1f2937]">
           <div>
-            <h2 className="text-base font-semibold text-slate-100">Your {productName} API key is ready</h2>
+            <h2 id="first-key-panel-title" className="text-base font-semibold text-slate-100">
+              Your {productName} API key is ready
+            </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Copy it now — this is the only time it will be shown.
+              Copy it now, this is the only time it will be shown.
             </p>
           </div>
           <button
@@ -208,7 +195,7 @@ export default function FirstKeyPanel() {
           </div>
 
           <p className="text-[11px] text-slate-600">
-            Run this in a terminal you trust — the key stays in your shell history. Manage or
+            Run this in a terminal you trust, the key stays in your shell history. Manage or
             revoke it any time from Account.
           </p>
         </div>

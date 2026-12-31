@@ -31,9 +31,9 @@ import {
   resolveOrgId,
   isSameOrigin,
   generateUniqueApiKey,
+  wantsReplace,
+  STARTER_KEY_NAME,
 } from "@/lib/api-key-issuance";
-
-const KEY_NAME = "Starter key";
 
 function noStore(body: Record<string, unknown>, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -63,13 +63,8 @@ export async function POST(request: Request) {
     return noStore({ issued: false, reason: "not_signed_in" }, 401);
   }
 
-  let body: { replace?: unknown };
-  try {
-    body = await request.json();
-  } catch {
-    body = {};
-  }
-  const replace = body.replace === true;
+  const body = await request.json().catch(() => null);
+  const replace = wantsReplace(body);
 
   const orgId = await resolveOrgId(user.id);
   if (!orgId) {
@@ -90,7 +85,7 @@ export async function POST(request: Request) {
     p_user_id: user.id,
     p_user_created_at: user.created_at,
     p_replace: replace,
-    p_key_name: KEY_NAME,
+    p_key_name: STARTER_KEY_NAME,
     p_key_prefix: keyPrefix,
     p_key_hash: keyHash,
   });
@@ -128,7 +123,7 @@ export async function POST(request: Request) {
     issued: true,
     raw_key: rawKey,
     id: result.key_id,
-    name: KEY_NAME,
+    name: STARTER_KEY_NAME,
     key_prefix: keyPrefix,
     created_at: result.created_at,
   });

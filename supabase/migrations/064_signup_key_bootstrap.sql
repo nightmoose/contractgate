@@ -55,6 +55,14 @@ comment on table public.signup_key_onboarding is
 -- and the other backend-only tables in 057_security_advisor_fixes.sql.
 alter table public.signup_key_onboarding enable row level security;
 
+-- Belt-and-suspenders alongside the RLS policy below: Supabase's default
+-- privileges on the public schema grant anon/authenticated table access on
+-- creation, so a new table starts out readable/writable by them unless this
+-- revokes it explicitly (same pattern as 058_auth_activity.sql,
+-- 060_api_request_log.sql).
+revoke all on table public.signup_key_onboarding from public, anon, authenticated;
+grant select, insert, update on table public.signup_key_onboarding to service_role;
+
 do $$
 begin
     if not exists (
@@ -195,3 +203,5 @@ comment on function public.bootstrap_signup_key(uuid, uuid, timestamptz, boolean
 
 revoke all on function public.bootstrap_signup_key(uuid, uuid, timestamptz, boolean, text, text, text) from public, anon, authenticated;
 grant execute on function public.bootstrap_signup_key(uuid, uuid, timestamptz, boolean, text, text, text) to service_role;
+
+notify pgrst, 'reload schema';

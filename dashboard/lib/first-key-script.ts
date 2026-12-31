@@ -70,6 +70,14 @@ function starterYaml(cfg: BrandScriptConfig): string {
  * was issued, so the user can copy one block and run it. That is also why
  * the script warns about shell history instead of asking the user to paste
  * the key in separately.
+ *
+ * The body runs inside `bash <<'CG_FIRST_KEY' ... CG_FIRST_KEY`: a quoted
+ * heredoc delimiter so the pasting shell passes every line through to the
+ * child `bash` verbatim (no premature `$VAR` expansion), and that child
+ * process is where `set -euo pipefail` and `exit 1` apply. Pasted into an
+ * interactive bash or zsh, a failure inside the heredoc only ends the child
+ * `bash`, not the terminal session, and the outer shell's own options are
+ * never touched.
  */
 export function buildFirstKeyScript(opts: {
   apiBase: string;
@@ -81,7 +89,10 @@ export function buildFirstKeyScript(opts: {
   const api = apiBase.replace(/\/+$/, "");
 
   return [
-    "# Run this in a private terminal — KEY stays in your shell history.",
+    "# Run this in a private terminal, KEY stays in your shell history.",
+    "# Runs in its own bash subshell, so a failure stops here without",
+    "# closing this terminal or changing its settings.",
+    "bash <<'CG_FIRST_KEY'",
     "set -euo pipefail",
     "",
     `KEY="${rawKey}"`,
@@ -93,12 +104,13 @@ export function buildFirstKeyScript(opts: {
     `  -H "X-Api-Key: $KEY" -H "Content-Type: application/json" \\`,
     `  -d '{"name":"${cfg.contractName}","yaml_content":"${starterYaml(cfg)}"}' \\`,
     `  | python3 -c 'import json,sys;print(json.load(sys.stdin)["contract_id"])')`,
-    `if [ -z "$CID" ]; then echo "Deploy failed — no contract_id returned" >&2; exit 1; fi`,
+    `if [ -z "$CID" ]; then echo "Deploy failed, no contract_id returned" >&2; exit 1; fi`,
     `echo "Deployed contract: $CID"`,
     "",
-    `# 2. Validate one event against it (dry_run=true — nothing is stored).`,
+    `# 2. Validate one event against it (dry_run=true, nothing is stored).`,
     `curl -sS -X POST "$API${cfg.validatePath}/$CID?dry_run=true" \\`,
     `  -H "X-Api-Key: $KEY" -H "Content-Type: application/json" \\`,
     `  -d '{"${cfg.yamlFieldName}":"${cfg.sampleFieldValue}","${cfg.yamlEnumField}":"${cfg.enumValues[0]}"}'`,
+    "CG_FIRST_KEY",
   ].join("\n");
 }

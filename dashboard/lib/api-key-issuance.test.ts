@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { generateUniqueApiKey, isSameOrigin } from "./api-key-issuance";
+import { generateUniqueApiKey, isSameOrigin, wantsReplace } from "./api-key-issuance";
 
 const KEY_RE = /^cg_live_[0-9a-f]{48}$/;
 
@@ -59,4 +59,20 @@ test("isSameOrigin rejects a request with neither Origin nor Referer", () => {
     headers: { Host: "app.datacontractgate.com" },
   });
   assert.equal(isSameOrigin(req), false);
+});
+
+test("wantsReplace is true only for { replace: true }", () => {
+  assert.equal(wantsReplace({ replace: true }), true);
+  assert.equal(wantsReplace({ replace: false }), false);
+  assert.equal(wantsReplace({}), false);
+});
+
+test("wantsReplace handles a literal JSON null body without throwing", () => {
+  assert.equal(wantsReplace(null), false);
+});
+
+test("wantsReplace handles non-object JSON bodies without throwing", () => {
+  assert.equal(wantsReplace("replace"), false);
+  assert.equal(wantsReplace(42), false);
+  assert.equal(wantsReplace(true), false);
 });

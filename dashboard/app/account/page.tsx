@@ -16,6 +16,8 @@ import ProfileSecurity from "@/components/account/ProfileSecurity";
 import OrgIdCard from "@/components/account/OrgIdCard";
 import { getPayloadStorage, setPayloadStorage } from "@/lib/api";
 import type { PayloadStorageStatus } from "@/lib/api";
+import { STARTER_KEY_NAME } from "@/lib/api-key-issuance";
+import { buildFirstKeyScript, resolveScriptApiBase } from "@/lib/first-key-script";
 
 // RFC-056: API key issuance and revocation now go through /api/keys (server-side).
 // The browser no longer generates or hashes keys; the raw key is returned once
@@ -90,10 +92,11 @@ function AccountContent() {
   // Revocation state
   const [revoking, setRevoking] = useState<string | null>(null);
 
-  // Starter key (RFC-108 signup key bootstrap) fallback replacement state —
+  // Starter key (RFC-124 signup key bootstrap) fallback replacement state,
   // for a user who missed FirstKeyPanel's one-time reveal entirely.
   const [replacingStarterKey, setReplacingStarterKey] = useState(false);
   const [starterKeyError, setStarterKeyError] = useState<string | null>(null);
+  const [starterKeyResult, setStarterKeyResult] = useState<string | null>(null);
 
   // RFC-085: per-member role change / remove state (owner/admin only).
   const [memberActionError, setMemberActionError] = useState<string | null>(null);
@@ -235,15 +238,15 @@ function AccountContent() {
       });
       const data = await res.json();
       if (data.issued) {
-        setCreatedKey(data.raw_key as string);
+        setStarterKeyResult(data.raw_key as string);
         await loadKeys();
       } else if (data.reason === "no_prior_key") {
-        setStarterKeyError("No automatic starter key was issued for this account — use + New key instead.");
+        setStarterKeyError("No automatic starter key was issued for this account, use + New key instead.");
       } else {
         setStarterKeyError("Could not replace the starter key right now.");
       }
     } catch {
-      setStarterKeyError("Network error — please try again");
+      setStarterKeyError("Network error, please try again");
     } finally {
       setReplacingStarterKey(false);
     }
@@ -425,6 +428,18 @@ function AccountContent() {
   const activeKeys = keys.filter((k) => k.is_active);
   const revokedKeys = keys.filter((k) => !k.is_active);
 
+  // RFC-124: an automatically issued key always carries this exact name, so
+  // its presence (active or already revoked) stands in for "this org went
+  // through signup key bootstrap" without a second request to check.
+  const hasStarterKey = keys.some((k) => k.name === STARTER_KEY_NAME);
+  const starterKeyScript = starterKeyResult
+    ? buildFirstKeyScript({
+        apiBase: resolveScriptApiBase(process.env.NEXT_PUBLIC_API_URL),
+        brand,
+        rawKey: starterKeyResult,
+      })
+    : "";
+
   // RFC-085: management controls (invite, revoke, change-role, remove) render
   // only for owner/admin. A plain member sees a read-only roster.
   const canManage = org?.role === "owner" || org?.role === "admin";
@@ -588,17 +603,56 @@ function AccountContent() {
           )}
         </div>
 
-        {/* RFC-124: fallback for a missed one-time reveal of an automatically issued key. */}
-        <div className="mb-4 flex items-center gap-3">
-          <button
-            onClick={handleReplaceStarterKey}
-            disabled={replacingStarterKey}
-            className="text-xs text-slate-500 hover:text-slate-300 underline decoration-dotted disabled:opacity-50"
-          >
-            {replacingStarterKey ? "Checking…" : "Missed your starter key? Replace it"}
-          </button>
-          {starterKeyError && <p className="text-xs text-red-400">{starterKeyError}</p>}
-        </div>
+        {/* RFC-124: recovery for a missed one-time reveal, shown only when
+            this org actually went through signup key bootstrap. */}
+        {hasStarterKey && (
+          starterKeyResult ? (
+            <div className="mb-6 bg-green-900/20 border border-green-700/40 rounded-xl p-5">
+              <div className="flex items-start justify-between">
+                <div>
+                  <p className="text-sm font-semibold text-green-400 mb-1">
+                    Starter key replaced, copy it now
+                  </p>
+                  <p className="text-xs text-slate-500 mb-3">
+                    This is the only time this key will be shown.
+                  </p>
+                </div>
+                <button
+                  onClick={() => setStarterKeyResult(null)}
+                  className="text-slate-500 hover:text-slate-300 text-lg leading-none ml-4"
+                >
+                  ×
+                </button>
+              </div>
+              <div className="flex items-center gap-2 bg-[#0a0d12] border border-[#374151] rounded-lg px-4 py-3">
+                <code className="text-green-400 text-sm font-mono flex-1 break-all">{starterKeyResult}</code>
+                <CopyButton text={starterKeyResult} />
+              </div>
+              <div className="mt-4">
+                <div className="flex items-center justify-between mb-1.5">
+                  <p className="text-xs font-medium text-slate-400">
+                    Deploy a starter contract and make one validation call
+                  </p>
+                  <CopyButton text={starterKeyScript} />
+                </div>
+                <pre className="bg-[#0a0d12] border border-[#1f2937] rounded-lg p-4 text-xs text-slate-300 font-mono overflow-x-auto whitespace-pre">
+                  {starterKeyScript}
+                </pre>
+              </div>
+            </div>
+          ) : (
+            <div className="mb-4 flex items-center gap-3">
+              <button
+                onClick={handleReplaceStarterKey}
+                disabled={replacingStarterKey}
+                className="text-xs text-slate-500 hover:text-slate-300 underline decoration-dotted disabled:opacity-50"
+              >
+                {replacingStarterKey ? "Checking…" : "Missed your starter key? Replace it"}
+              </button>
+              {starterKeyError && <p className="text-xs text-red-400">{starterKeyError}</p>}
+            </div>
+          )
+        )}
 
         {/* New key form */}
         {showNewKeyForm && (

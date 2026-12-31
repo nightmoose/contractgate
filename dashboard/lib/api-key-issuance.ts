@@ -16,6 +16,19 @@ import crypto from "crypto";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { supabaseServerUrl } from "@/lib/supabase/env";
 
+/** Name given to every key issued through the signup bootstrap path (first-time or replace). */
+export const STARTER_KEY_NAME = "Starter key";
+
+/**
+ * True when a parsed JSON request body asked for an explicit replace.
+ * `body` may be `null` (a literal JSON `null` body is valid JSON, not a
+ * parse error) as well as any other JSON value, so this never assumes an
+ * object shape the way a direct `body.replace` access would.
+ */
+export function wantsReplace(body: unknown): boolean {
+  return !!body && typeof body === "object" && (body as { replace?: unknown }).replace === true;
+}
+
 export function getServiceClient() {
   return createServiceClient(
     supabaseServerUrl(),
