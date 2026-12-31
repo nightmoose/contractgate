@@ -8794,6 +8794,22 @@ ontology:
         assert!(!failing.validation.passed);
     }
 
+    /// Regression: a native contract posted as flow-style JSON with a
+    /// nested object field (`properties` on an entity, itself carrying
+    /// `type: object`) must not be mistaken for a JSON Schema document.
+    /// The old substring-search sniff matched `"type"`/`"object"`/
+    /// `"properties"` anywhere in the body, including nested inside
+    /// `ontology.entities`, and rejected contracts like this one.
+    #[tokio::test]
+    async fn valid_native_json_contract_with_nested_object_passes() {
+        let yaml = r#"{"version":"1.0","name":"x","ontology":{"entities":[{"name":"customer","type":"object","properties":[{"name":"id","type":"string"}]}]}}"#;
+        let result = run_playground(PlaygroundRequest {
+            yaml_content: yaml.to_string(),
+            event: json!({"customer": {"id": "cust_1"}}),
+        });
+        assert!(result.is_ok(), "{result:?}");
+    }
+
     #[tokio::test]
     async fn valid_odcs_document_passes() {
         // No `x-contractgate-ontology` extension — Mode B stripped import

@@ -818,6 +818,128 @@ fn looks_like_odcs(yaml: &str) -> bool {
     })
 }
 
+/// Skip a leading YAML document-start marker (`---`) and/or comment lines,
+/// so a JSON document posted after either is still recognized as
+/// flow-style by [`looks_like_json_schema`] below instead of falling
+/// through to the line-oriented block-style scan (which treats both as
+/// "not a top-level key" and silently drops the whole document).
+fn skip_yaml_preamble(yaml: &str) -> &str {
+    let mut rest = yaml.trim_start();
+    loop {
+        if let Some(after) = rest.strip_prefix("---") {
+            rest = after.trim_start();
+        } else if rest.starts_with('#') {
+            rest = match rest.find('\n') {
+                Some(idx) => rest[idx + 1..].trim_start(),
+                None => "",
+            };
+        } else {
+            return rest;
+        }
+    }
+}
+
+/// Extract the top-level key/value pairs of a flow-style (`{...}`) JSON
+/// document — the JSON analogue of [`top_level_pairs`] above. Walks the
+/// text once, tracking brace/bracket depth and quoted-string state, so a
+/// key nested inside a value's object or array (e.g. a native contract's
+/// `ontology.entities[].properties`) is never mistaken for a top-level key.
+/// Object/array/number/bool/null values come back as `""` since only
+/// string values are ever compared against below; this is still a plain
+/// scan over bytes, not a deserialization of the (untrusted) body into any
+/// kind of value tree.
+fn flow_top_level_pairs(json: &str) -> Vec<(&str, &str)> {
+    let bytes = json.as_bytes();
+
+    // Returns the index just past the closing quote, or `bytes.len()` if the
+    // string is unterminated — never panics, even on a stray quote at the
+    // very end of the (untrusted) body.
+    fn skip_string(bytes: &[u8], mut i: usize) -> usize {
+        // Assumes bytes[i] == b'"'.
+        i += 1;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'\\' => i += 2,
+                b'"' => return i + 1,
+                _ => i += 1,
+            }
+        }
+        i
+    }
+
+    // Slices out the quoted contents between an opening quote at `start`
+    // and the index `end` returned by `skip_string(bytes, start)`. Uses
+    // checked `get` throughout so an unterminated string at the tail of the
+    // body (where `end` collapses onto `start`) yields `""` instead of
+    // panicking on an inverted range.
+    fn quoted(bytes: &[u8], start: usize, end: usize) -> &str {
+        bytes
+            .get(start + 1..end.saturating_sub(1))
+            .and_then(|s| std::str::from_utf8(s).ok())
+            .unwrap_or("")
+    }
+
+    let mut i = match bytes.iter().position(|b| *b == b'{') {
+        Some(pos) => pos + 1,
+        None => return Vec::new(),
+    };
+    let mut depth = 1u32;
+    let mut pairs = Vec::new();
+
+    while i < bytes.len() && depth >= 1 {
+        match bytes[i] {
+            b'"' if depth == 1 => {
+                let key_end = skip_string(bytes, i);
+                let key = quoted(bytes, i, key_end);
+                i = key_end;
+                while i < bytes.len() && (bytes[i] == b':' || (bytes[i] as char).is_whitespace()) {
+                    i += 1;
+                }
+                match bytes.get(i) {
+                    Some(b'"') => {
+                        let val_end = skip_string(bytes, i);
+                        let value = quoted(bytes, i, val_end);
+                        pairs.push((key, value));
+                        i = val_end;
+                    }
+                    Some(b'{') | Some(b'[') => {
+                        pairs.push((key, ""));
+                        let mut nested = 1u32;
+                        i += 1;
+                        while i < bytes.len() && nested > 0 {
+                            match bytes[i] {
+                                b'"' => {
+                                    i = skip_string(bytes, i);
+                                    continue;
+                                }
+                                b'{' | b'[' => nested += 1,
+                                b'}' | b']' => nested -= 1,
+                                _ => {}
+                            }
+                            i += 1;
+                        }
+                    }
+                    _ => {
+                        pairs.push((key, ""));
+                        while i < bytes.len() && bytes[i] != b',' && bytes[i] != b'}' {
+                            i += 1;
+                        }
+                    }
+                }
+                // `i` already sits just past the value (or at the
+                // terminating `,`/`}`, which the outer loop still needs to
+                // see), so skip straight to the next iteration instead of
+                // falling through to the unconditional `i += 1` below.
+                continue;
+            }
+            b'}' if depth == 1 => depth -= 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    pairs
+}
+
 /// True when the document's top-level keys look like a JSON Schema rather
 /// than a DataContractGate contract or an ODCS document: a `$schema` key, or
 /// `type: object` paired with `properties`. A JSON Schema that happens to
@@ -826,17 +948,19 @@ fn looks_like_odcs(yaml: &str) -> bool {
 /// pass every event, so playground callers check this before `Contract`
 /// parsing, not after.
 ///
-/// Read from the top-level keys only — same string-splitting approach as
-/// [`looks_like_odcs`] above, no YAML/JSON deserialization of the (untrusted)
-/// body at all.
+/// Read from the top-level keys only, so a native contract whose *nested*
+/// `ontology.entities[].properties` happen to contain `type`/`properties`
+/// keys is not mistaken for a JSON Schema document. No YAML/JSON
+/// deserialization of the (untrusted) body at all — flow-style documents
+/// get a depth-aware scan ([`flow_top_level_pairs`]), block-style ones get
+/// the existing line-oriented [`top_level_pairs`] scan.
 pub fn looks_like_json_schema(yaml: &str) -> bool {
-    let flow = yaml.trim_start().starts_with('{');
-    if flow {
-        // JSON-style document: look for the quoted keys/values.
-        return yaml.contains("\"$schema\"")
-            || (yaml.contains("\"type\"")
-                && yaml.contains("\"object\"")
-                && yaml.contains("\"properties\""));
+    let body = skip_yaml_preamble(yaml);
+    if body.starts_with('{') {
+        let pairs = flow_top_level_pairs(body);
+        return pairs.iter().any(|(k, _)| *k == "$schema")
+            || (pairs.iter().any(|(k, v)| *k == "type" && *v == "object")
+                && pairs.iter().any(|(k, _)| *k == "properties"));
     }
     let pairs = top_level_pairs(yaml);
     pairs.iter().any(|(k, _)| *k == "$schema")
