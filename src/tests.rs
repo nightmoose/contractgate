@@ -9721,4 +9721,33 @@ mod bearer_api_key_db_tests {
             res.text()
         );
     }
+
+    /// Regression (RFC-125 merge bug): a non-API-key-shaped Bearer value
+    /// (a JWT, invalid or otherwise) must still take the JWT branch and be
+    /// rejected even when a *valid* `x-api-key` rides along on the same
+    /// request. Before the fix, `provided_api_key` resolved to the x-api-key
+    /// whenever one was present, so the invalid Bearer never reached JWT
+    /// verification and the request was silently authenticated as the
+    /// x-api-key's org instead of being rejected.
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and a live Postgres migrated through 062"]
+    async fn invalid_jwt_with_valid_x_api_key_is_still_401() {
+        let pool = pool().await;
+        let server = server_for(pool.clone());
+        let (api_key, org_id) = mint_key(&server).await;
+
+        let res = server
+            .get("/me")
+            .add_header("x-api-key", &api_key)
+            .add_header("authorization", "Bearer not.a.valid.jwt")
+            .await;
+        assert_eq!(
+            res.status_code(),
+            axum::http::StatusCode::UNAUTHORIZED,
+            "a non-API-key Bearer value must not fall through to a valid x-api-key: {}",
+            res.text()
+        );
+
+        cleanup_org(&pool, org_id).await;
+    }
 }

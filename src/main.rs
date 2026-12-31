@@ -1809,25 +1809,17 @@ async fn require_api_key(
     // not API-key-shaped is left alone for the JWT path below, unchanged.
     let bearer_api_key = bearer
         .as_deref()
-        .filter(|b| api_key_auth::looks_like_api_key(b));
+        .filter(|b| api_key_auth::looks_like_api_key(b))
+        .map(str::to_owned);
 
-    let provided_api_key = match (x_api_key.as_deref(), bearer_api_key) {
-        (Some(x), Some(b)) if x != b => {
-            return Err(error::AppError::BadRequest(
-                "x-api-key and the Authorization Bearer API key disagree; send the same key once"
-                    .into(),
-            ));
-        }
-        (Some(x), _) => Some(x.to_owned()),
-        (None, Some(b)) => Some(b.to_owned()),
-        (None, None) => None,
-    };
-
-    // RFC-039: Bearer JWT wins when no API-key-shaped credential was found —
-    // used by the dashboard after Supabase sign-in. Hard-reject on a bad
+    // RFC-039: any Bearer value that isn't API-key-shaped (a dashboard JWT,
+    // or garbage that merely starts with "cg_") takes precedence over
+    // x-api-key exactly as it did before RFC-125 — verified (or rejected)
+    // here, regardless of whether x-api-key is also present, and never
+    // falls through to the x-api-key path below. Hard-reject on a bad
     // token so clients see the real error (expired, invalid signature)
     // rather than silently falling through to a 401 about x-api-key.
-    if provided_api_key.is_none() {
+    if bearer_api_key.is_none() {
         if let Some(bearer) = bearer {
             // RFC-052: load the live JWKS snapshot (lock-free ArcSwap read).
             let jwks_guard = state.supabase_jwks.load();
@@ -1898,6 +1890,18 @@ async fn require_api_key(
             }
         }
     }
+
+    let provided_api_key = match (x_api_key.as_deref(), bearer_api_key.as_deref()) {
+        (Some(x), Some(b)) if x != b => {
+            return Err(error::AppError::BadRequest(
+                "x-api-key and the Authorization Bearer API key disagree; send the same key once"
+                    .into(),
+            ));
+        }
+        (Some(x), _) => Some(x.to_owned()),
+        (None, Some(b)) => Some(b.to_owned()),
+        (None, None) => None,
+    };
 
     let provided = provided_api_key.unwrap_or_default();
 
