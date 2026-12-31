@@ -85,6 +85,7 @@ mod me;
 mod metering;
 pub mod observability;
 use contractgate::odcs;
+use contractgate::json_schema;
 mod passed_events;
 mod plan;
 mod public_catalog;
@@ -937,16 +938,24 @@ async fn deploy_contract_handler(
         .await
         .map_err(|e| AppError::BadRequest(e.to_string()))?;
 
-    let (version, deprecated_count) = storage::deploy_contract_version_in(
+    let (yaml_content, mut warnings) = yaml_from_request_fields(
+        body.yaml_content.clone(),
+        body.json_schema.clone(),
+        &body.name,
+        body.version.as_deref().unwrap_or("1.0"),
+    )?;
+
+    let (version, deprecated_count, conversion_warnings) = storage::deploy_contract_version_in(
         &state.db,
         &body.name,
-        &body.yaml_content,
+        &yaml_content,
         body.source.as_deref(),
         body.deployed_by.as_deref(),
         org_id,
         state.self_hosted,
     )
     .await?;
+    warnings.extend(conversion_warnings);
 
     // Warm the cache for the new stable version so the first ingest is fast.
     let _ = state
@@ -975,6 +984,7 @@ async fn deploy_contract_handler(
         deployed_by: body.deployed_by,
         deployed_at,
         deprecated_count,
+        warnings,
     };
 
     Ok((StatusCode::CREATED, Json(resp)))
@@ -1596,8 +1606,46 @@ async fn verify_required_schema(pool: &sqlx::PgPool) -> anyhow::Result<()> {
 
 #[derive(serde::Deserialize)]
 struct PlaygroundRequest {
-    yaml_content: String,
+    #[serde(default)]
+    yaml_content: Option<String>,
+    /// Optional JSON Schema, mutually exclusive with `yaml_content`. A
+    /// plain JSON Schema pasted into `yaml_content` itself is also
+    /// detected and converted — this field exists for callers that already
+    /// have a parsed schema object on hand (e.g. the dashboard wizard).
+    #[serde(default)]
+    json_schema: Option<serde_json::Value>,
     event: serde_json::Value,
+}
+
+/// Resolve the `yaml_content` / `json_schema` pair shared by
+/// `POST /contracts/deploy` and the playground routes: exactly one of the
+/// two must be set. `json_schema` is converted here (reporting any
+/// unsupported construct as 400 with its JSON Pointer); a plain JSON
+/// Schema pasted into `yaml_content` instead is detected and converted
+/// further down the normal YAML parse path
+/// (`odcs::normalize_contract_yaml_with`), which reports 422 on the same
+/// problems — consistent with every other `yaml_content` parse failure.
+fn yaml_from_request_fields(
+    yaml_content: Option<String>,
+    json_schema: Option<serde_json::Value>,
+    default_name: &str,
+    version: &str,
+) -> AppResult<(String, Vec<String>)> {
+    match (yaml_content, json_schema) {
+        (Some(_), Some(_)) => Err(AppError::BadRequest(
+            "provide either `yaml_content` or `json_schema`, not both".into(),
+        )),
+        (None, None) => Err(AppError::BadRequest(
+            "provide `yaml_content` or `json_schema`".into(),
+        )),
+        (Some(y), None) => Ok((y, Vec::new())),
+        (None, Some(schema)) => {
+            let unwrapped = json_schema::unwrap_llm_schema_wrapper(&schema);
+            let result = json_schema::convert(default_name, version, unwrapped)
+                .map_err(|e| AppError::BadRequest(e.to_message()))?;
+            Ok((result.yaml_content, result.warnings))
+        }
+    }
 }
 
 /// Playground response — the unsaved-contract counterpart to
@@ -1625,6 +1673,11 @@ struct PlaygroundResponse {
     /// succeeds. Otherwise the contract's `on_fail` (`quarantine` or `drop`).
     /// Nothing is written either way: this handler has no database handle.
     disposition: &'static str,
+    /// Non-fatal notes from converting `yaml_content`/`json_schema` into a
+    /// native contract (ODCS fields that didn't map, JSON Schema `format`s
+    /// that aren't enforced, ...). Empty for a plain native YAML contract.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    warnings: Vec<String>,
 }
 
 fn playground_disposition(passed: bool, on_fail: contract::OnFailMode) -> &'static str {
@@ -1662,13 +1715,19 @@ fn playground_yaml_error(detail: &str) -> AppError {
 /// Compile the posted YAML and validate one event. No `State`, no pool, no
 /// audit or quarantine write. The authenticated route and the anonymous
 /// route both call this.
+///
+/// Accepts either `yaml_content` (native YAML, ODCS, or a plain JSON Schema
+/// — auto-detected the same way storage writes detect one) or the explicit
+/// `json_schema` field. Any conversion warnings (e.g. an unenforced
+/// `format`) are returned alongside the validation result rather than
+/// silently dropped.
 fn run_playground(req: PlaygroundRequest) -> AppResult<PlaygroundResponse> {
-    if odcs::looks_like_json_schema(&req.yaml_content) {
-        return Err(playground_yaml_error(", not a JSON Schema document"));
-    }
+    let (yaml_content, mut warnings) =
+        yaml_from_request_fields(req.yaml_content, req.json_schema, "playground", "1.0")?;
 
-    let contract: contract::Contract =
-        odcs::parse_contract_yaml(&req.yaml_content).map_err(AppError::InvalidContractYaml)?;
+    let (contract, notes): (contract::Contract, Vec<String>) =
+        odcs::parse_contract_yaml_with_notes(&yaml_content).map_err(AppError::InvalidContractYaml)?;
+    warnings.extend(notes);
 
     if playground_contract_has_no_fields(&contract) {
         return Err(playground_yaml_error(
@@ -1692,6 +1751,7 @@ fn run_playground(req: PlaygroundRequest) -> AppResult<PlaygroundResponse> {
         disposition: playground_disposition(validation.passed, on_fail),
         validation,
         transformed_event,
+        warnings,
     })
 }
 
@@ -1699,6 +1759,50 @@ async fn playground_handler(
     Json(req): Json<PlaygroundRequest>,
 ) -> AppResult<Json<PlaygroundResponse>> {
     Ok(Json(run_playground(req)?))
+}
+
+// ---------------------------------------------------------------------------
+// POST /contracts/infer/json-schema — preview a JSON Schema conversion
+// ---------------------------------------------------------------------------
+
+#[derive(serde::Deserialize)]
+struct InferJsonSchemaRequest {
+    /// Used as the previewed contract's `name`. A JSON Schema root has no
+    /// name of its own; defaults to the schema's `title`, then `"schema"`.
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    version: Option<String>,
+    json_schema: serde_json::Value,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct InferJsonSchemaResponse {
+    yaml_content: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    warnings: Vec<String>,
+}
+
+/// Convert a JSON Schema into native YAML without saving it — modeled on
+/// `POST /contracts/infer/openapi`'s response shape. No `State`, no pool:
+/// a pure function of the request body, same as the playground.
+async fn infer_json_schema_handler(
+    Json(req): Json<InferJsonSchemaRequest>,
+) -> AppResult<Json<InferJsonSchemaResponse>> {
+    let unwrapped = json_schema::unwrap_llm_schema_wrapper(&req.json_schema);
+    let name = req.name.as_deref().unwrap_or_else(|| {
+        unwrapped
+            .get("title")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("schema")
+    });
+    let version = req.version.as_deref().unwrap_or("1.0");
+    let result = json_schema::convert(name, version, unwrapped)
+        .map_err(|e| AppError::BadRequest(e.to_message()))?;
+    Ok(Json(InferJsonSchemaResponse {
+        yaml_content: result.yaml_content,
+        warnings: result.warnings,
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -2708,6 +2812,11 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/contracts/infer/openapi",
             post(infer_openapi::infer_openapi_handler),
+        )
+        // JSON Schema → native YAML preview (RFC scope B.4): no save, no DB.
+        .route(
+            "/contracts/infer/json-schema",
+            post(infer_json_schema_handler),
         )
         // CSV inference (RFC-035)
         .route("/contracts/infer/csv", post(infer_csv::infer_csv_handler))

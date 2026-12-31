@@ -209,6 +209,8 @@ mod tests {
 
     fn make_field(name: &str, ft: FieldType) -> FieldDefinition {
         FieldDefinition {
+            nullable: false,
+            strict_object: false,
             distribution: None,
             name: name.to_string(),
             field_type: ft,

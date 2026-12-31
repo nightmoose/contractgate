@@ -406,6 +406,8 @@ ontology:
 
     fn field(name: &str, field_type: FieldType) -> FieldDefinition {
         FieldDefinition {
+            nullable: false,
+            strict_object: false,
             distribution: None,
             name: name.to_string(),
             field_type,

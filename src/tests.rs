@@ -36,6 +36,8 @@ mod fixtures {
     #[allow(dead_code)]
     pub fn entity(name: &str, field_type: FieldType) -> FieldDefinition {
         FieldDefinition {
+            nullable: false,
+            strict_object: false,
             distribution: None,
             name: name.to_string(),
             field_type,
@@ -2044,9 +2046,27 @@ mod rfc028_tests {
     }
 
     #[test]
-    fn deploy_request_requires_yaml_content() {
+    fn deploy_request_allows_omitting_yaml_content_when_json_schema_is_used() {
+        // `yaml_content` and `json_schema` are both optional at the struct
+        // level; the handler enforces "exactly one of the two" via
+        // `yaml_from_request_fields`, not at deserialization.
         let body = json!({ "name": "user_events" });
-        assert!(serde_json::from_value::<DeployContractRequest>(body).is_err());
+        let req: DeployContractRequest = serde_json::from_value(body).unwrap();
+        assert!(req.yaml_content.is_none());
+        assert!(req.json_schema.is_none());
+    }
+
+    #[test]
+    fn deploy_request_accepts_json_schema_and_optional_version() {
+        let body = json!({
+            "name": "invoice",
+            "json_schema": {"type": "object", "properties": {"id": {"type": "string"}}},
+            "version": "2.0"
+        });
+        let req: DeployContractRequest = serde_json::from_value(body).unwrap();
+        assert!(req.yaml_content.is_none());
+        assert!(req.json_schema.is_some());
+        assert_eq!(req.version.as_deref(), Some("2.0"));
     }
 
     // ── DeployContractResponse serialization ─────────────────────────────────
@@ -2065,6 +2085,7 @@ mod rfc028_tests {
             deployed_by: Some("alice".into()),
             deployed_at: now,
             deprecated_count: 2,
+            warnings: Vec::new(),
         };
         let val = serde_json::to_value(&resp).expect("must serialize");
         assert_eq!(val["contract_id"], cid.to_string());
@@ -2092,11 +2113,13 @@ mod rfc028_tests {
             deployed_by: None,
             deployed_at: Utc::now(),
             deprecated_count: 0,
+            warnings: Vec::new(),
         };
         let val = serde_json::to_value(&resp).unwrap();
         assert_eq!(val["source"], serde_json::Value::Null);
         assert_eq!(val["deployed_by"], serde_json::Value::Null);
         assert_eq!(val["deprecated_count"], 0);
+        assert!(val.get("warnings").is_none(), "empty warnings must be omitted");
     }
 
     // ── parsed_json round-trip ───────────────────────────────────────────────
@@ -2115,6 +2138,8 @@ mod rfc028_tests {
             ontology: Ontology {
                 entities: vec![
                     FieldDefinition {
+                        nullable: false,
+                        strict_object: false,
                         distribution: None,
                         name: "monthly_rent".into(),
                         field_type: FieldType::Float,
@@ -2131,6 +2156,8 @@ mod rfc028_tests {
                         format: None,
                     },
                     FieldDefinition {
+                        nullable: false,
+                        strict_object: false,
                         distribution: None,
                         name: "tenant_id".into(),
                         field_type: FieldType::String,
@@ -5495,7 +5522,7 @@ mod equivalent_versions {
             .await
             .expect("seed org");
 
-        let (v, _) = storage::deploy_contract_version(
+        let (v, _, _) = storage::deploy_contract_version(
             &pool,
             "equiv_versions",
             &yaml("1.0"),
@@ -8771,10 +8798,12 @@ ontology:
     }
 }
 
-/// Playground guard: JSON-Schema-shaped input, and anything that parses to a
-/// contract with no fields, must be rejected with a 422 that tells the
-/// caller the playground expects a YAML contract. Calls `run_playground`
-/// directly — no TestServer, no rate limiter, no auth to exercise here.
+/// Playground guard: a parsed contract with no fields must be rejected with
+/// a 422 that tells the caller the playground expects a YAML contract.
+/// JSON Schema input (native `yaml_content` detection or the explicit
+/// `json_schema` field) is accepted and converted — see
+/// `playground_json_schema_tests` below. Calls `run_playground` directly —
+/// no TestServer, no rate limiter, no auth to exercise here.
 #[cfg(test)]
 mod playground_guard_tests {
     use axum::body::to_bytes;
@@ -8786,7 +8815,8 @@ mod playground_guard_tests {
 
     async fn rejection(yaml_content: &str) -> (StatusCode, String) {
         let err = run_playground(PlaygroundRequest {
-            yaml_content: yaml_content.to_string(),
+            yaml_content: Some(yaml_content.to_string()),
+            json_schema: None,
             event: json!({}),
         })
         .expect_err("expected the playground to reject this input");
@@ -8816,38 +8846,16 @@ mod playground_guard_tests {
         assert!(!message.contains('\u{2014}'), "no em dashes: {message}");
     }
 
+    /// The exact bug this guard used to close by rejecting outright: a JSON
+    /// Schema that happens to also carry top-level `name` and `version`
+    /// (both valid `Contract` fields) used to parse into a contract with an
+    /// empty ontology and pass every event, because `Contract` ignores
+    /// unknown fields and defaults `ontology` to empty. It is still
+    /// rejected today — not because JSON Schema is unsupported (it now is),
+    /// but because this exact shape is genuinely ambiguous between "native
+    /// contract" and "JSON Schema" and the importer refuses to guess.
     #[tokio::test]
-    async fn json_schema_with_dollar_schema_is_rejected() {
-        let yaml = r#"{
-            "$schema": "http://json-schema.org/draft-07/schema#",
-            "type": "object",
-            "properties": { "user_id": { "type": "string" } }
-        }"#;
-        let (status, message) = rejection(yaml).await;
-        assert_rejected_as_not_yaml(status, &message);
-        assert!(message.contains("JSON Schema"), "{message}");
-    }
-
-    #[tokio::test]
-    async fn json_schema_type_object_with_properties_is_rejected() {
-        let yaml = r#"
-type: object
-properties:
-  user_id:
-    type: string
-"#;
-        let (status, message) = rejection(yaml).await;
-        assert_rejected_as_not_yaml(status, &message);
-        assert!(message.contains("JSON Schema"), "{message}");
-    }
-
-    /// The exact bug this guard closes: a JSON Schema that happens to also
-    /// carry top-level `name` and `version` (both valid `Contract` fields)
-    /// used to parse into a contract with an empty ontology and pass every
-    /// event, because `Contract` ignores unknown fields and defaults
-    /// `ontology` to empty.
-    #[tokio::test]
-    async fn json_schema_with_name_and_version_is_rejected() {
+    async fn json_schema_with_name_and_version_is_rejected_as_ambiguous() {
         let yaml = r#"
 name: "user_events"
 version: "1.0"
@@ -8859,8 +8867,9 @@ properties:
     type: string
 "#;
         let (status, message) = rejection(yaml).await;
-        assert_rejected_as_not_yaml(status, &message);
-        assert!(message.contains("JSON Schema"), "{message}");
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{message}");
+        assert!(message.contains("ambiguous"), "{message}");
+        assert!(message.contains("json_schema"), "{message}");
     }
 
     #[tokio::test]
@@ -8892,7 +8901,8 @@ quality:
     type: completeness
 "#;
         let result = run_playground(PlaygroundRequest {
-            yaml_content: yaml.to_string(),
+            yaml_content: Some(yaml.to_string()),
+            json_schema: None,
             event: json!({"ingested_at": "2026-01-01T00:00:00Z"}),
         });
         assert!(result.is_ok(), "{result:?}");
@@ -8910,14 +8920,16 @@ ontology:
       required: true
 "#;
         let passing = run_playground(PlaygroundRequest {
-            yaml_content: yaml.to_string(),
+            yaml_content: Some(yaml.to_string()),
+            json_schema: None,
             event: json!({"user_id": "alice"}),
         })
         .unwrap();
         assert!(passing.validation.passed);
 
         let failing = run_playground(PlaygroundRequest {
-            yaml_content: yaml.to_string(),
+            yaml_content: Some(yaml.to_string()),
+            json_schema: None,
             event: json!({}),
         })
         .unwrap();
@@ -8934,7 +8946,8 @@ ontology:
     async fn valid_native_json_contract_with_nested_object_passes() {
         let yaml = r#"{"version":"1.0","name":"x","ontology":{"entities":[{"name":"customer","type":"object","properties":[{"name":"id","type":"string"}]}]}}"#;
         let result = run_playground(PlaygroundRequest {
-            yaml_content: yaml.to_string(),
+            yaml_content: Some(yaml.to_string()),
+            json_schema: None,
             event: json!({"customer": {"id": "cust_1"}}),
         });
         assert!(result.is_ok(), "{result:?}");
@@ -8948,7 +8961,8 @@ ontology:
         // key at all.
         let yaml = include_str!("../tests/fixtures/odcs/minimal-no-ontology.odcs.yaml");
         let result = run_playground(PlaygroundRequest {
-            yaml_content: yaml.to_string(),
+            yaml_content: Some(yaml.to_string()),
+            json_schema: None,
             event: json!({"order_id": "ord_1", "amount": 10, "status": "open"}),
         });
         assert!(result.is_ok(), "{result:?}");
@@ -8958,7 +8972,8 @@ ontology:
     async fn shipped_playground_example_passes() {
         let yaml = include_str!("../contracts/examples/user_events.yaml");
         let result = run_playground(PlaygroundRequest {
-            yaml_content: yaml.to_string(),
+            yaml_content: Some(yaml.to_string()),
+            json_schema: None,
             event: json!({
                 "user_id": "alice_01",
                 "event_type": "click",
@@ -8978,11 +8993,201 @@ ontology:
             let yaml = std::fs::read_to_string(&path)
                 .unwrap_or_else(|e| panic!("failed to read {filename}: {e}"));
             let result = run_playground(PlaygroundRequest {
-                yaml_content: yaml,
+                yaml_content: Some(yaml),
+                json_schema: None,
                 event: json!({}),
             });
             assert!(result.is_ok(), "{filename}: {result:?}");
         }
+    }
+}
+
+/// Playground JSON Schema support (RFC scope B.6): plain JSON Schema is
+/// accepted either auto-detected in `yaml_content` or via the explicit
+/// `json_schema` field, on both the public and signed-in routes (which
+/// share this same `run_playground` call).
+#[cfg(test)]
+mod playground_json_schema_tests {
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    use serde_json::json;
+
+    use super::super::{run_playground, PlaygroundRequest};
+
+    #[tokio::test]
+    async fn plain_json_schema_in_yaml_content_is_auto_detected_and_converted() {
+        let yaml = r#"{
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "type": "object",
+            "required": ["user_id"],
+            "properties": { "user_id": { "type": "string" } }
+        }"#;
+        let result = run_playground(PlaygroundRequest {
+            yaml_content: Some(yaml.to_string()),
+            json_schema: None,
+            event: json!({"user_id": "alice"}),
+        })
+        .expect("plain JSON Schema should convert and validate");
+        assert!(result.validation.passed, "{:?}", result.validation);
+
+        let failing = run_playground(PlaygroundRequest {
+            yaml_content: Some(yaml.to_string()),
+            json_schema: None,
+            event: json!({}),
+        })
+        .unwrap();
+        assert!(!failing.validation.passed, "required field should be enforced");
+    }
+
+    #[tokio::test]
+    async fn explicit_json_schema_field_is_converted() {
+        let schema = json!({
+            "type": "object",
+            "required": ["id"],
+            "properties": {"id": {"type": "string"}}
+        });
+        let result = run_playground(PlaygroundRequest {
+            yaml_content: None,
+            json_schema: Some(schema),
+            event: json!({"id": "abc"}),
+        })
+        .expect("explicit json_schema field should convert and validate");
+        assert!(result.validation.passed);
+    }
+
+    #[tokio::test]
+    async fn both_yaml_content_and_json_schema_is_400() {
+        let err = run_playground(PlaygroundRequest {
+            yaml_content: Some("version: \"1.0\"\nname: x\n".to_string()),
+            json_schema: Some(json!({"type": "object", "properties": {}})),
+            event: json!({}),
+        })
+        .unwrap_err();
+        assert_eq!(err.into_response().status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn neither_yaml_content_nor_json_schema_is_400() {
+        let err = run_playground(PlaygroundRequest {
+            yaml_content: None,
+            json_schema: None,
+            event: json!({}),
+        })
+        .unwrap_err();
+        assert_eq!(err.into_response().status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn explicit_json_schema_field_rejects_unsupported_keyword_with_400_and_pointer() {
+        let schema = json!({
+            "type": "object",
+            "properties": {
+                "payment": {"oneOf": [{"type": "string"}, {"type": "integer"}]}
+            }
+        });
+        let err = run_playground(PlaygroundRequest {
+            yaml_content: None,
+            json_schema: Some(schema),
+            event: json!({}),
+        })
+        .unwrap_err();
+        let resp = err.into_response();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+}
+
+/// `POST /contracts/infer/json-schema` (RFC scope B.4): preview-only, no
+/// `State`, no pool — same reasoning as `run_playground`, so the handler
+/// is called directly rather than through a `TestServer` + `AppState`.
+#[cfg(test)]
+mod infer_json_schema_tests {
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    use axum::Json;
+    use serde_json::json;
+
+    use super::super::{infer_json_schema_handler, InferJsonSchemaRequest};
+
+    #[tokio::test]
+    async fn converts_and_defaults_name_to_title_then_schema() {
+        let Json(resp) = infer_json_schema_handler(Json(InferJsonSchemaRequest {
+            name: None,
+            version: None,
+            json_schema: json!({
+                "title": "Invoice",
+                "type": "object",
+                "required": ["id"],
+                "properties": {"id": {"type": "string"}}
+            }),
+        }))
+        .await
+        .expect("conversion should succeed");
+        assert!(resp.yaml_content.contains("name: Invoice"), "{}", resp.yaml_content);
+        assert!(resp.warnings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn explicit_name_and_version_win_over_title() {
+        let Json(resp) = infer_json_schema_handler(Json(InferJsonSchemaRequest {
+            name: Some("override".into()),
+            version: Some("2.0".into()),
+            json_schema: json!({
+                "title": "Invoice",
+                "type": "object",
+                "properties": {"id": {"type": "string"}}
+            }),
+        }))
+        .await
+        .expect("conversion should succeed");
+        assert!(resp.yaml_content.contains("name: override"), "{}", resp.yaml_content);
+        assert!(resp.yaml_content.contains("version: '2.0'"), "{}", resp.yaml_content);
+    }
+
+    #[tokio::test]
+    async fn unwraps_anthropic_tool_wrapper() {
+        let Json(resp) = infer_json_schema_handler(Json(InferJsonSchemaRequest {
+            name: Some("weather".into()),
+            version: None,
+            json_schema: json!({
+                "name": "get_weather",
+                "input_schema": {
+                    "type": "object",
+                    "required": ["city"],
+                    "properties": {"city": {"type": "string"}}
+                }
+            }),
+        }))
+        .await
+        .expect("conversion should succeed");
+        assert!(resp.yaml_content.contains("city"), "{}", resp.yaml_content);
+    }
+
+    #[tokio::test]
+    async fn unsupported_keyword_is_400_with_pointer() {
+        let err = infer_json_schema_handler(Json(InferJsonSchemaRequest {
+            name: None,
+            version: None,
+            json_schema: json!({
+                "type": "object",
+                "properties": {"n": {"type": "integer", "multipleOf": 5}}
+            }),
+        }))
+        .await
+        .unwrap_err();
+        let resp = err.into_response();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn non_object_root_is_400() {
+        let err = infer_json_schema_handler(Json(InferJsonSchemaRequest {
+            name: None,
+            version: None,
+            json_schema: json!({"type": "string"}),
+        }))
+        .await
+        .unwrap_err();
+        assert_eq!(err.into_response().status(), StatusCode::BAD_REQUEST);
     }
 }
 

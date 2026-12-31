@@ -835,14 +835,18 @@ export default function WorkbenchClient() {
   const handleDeploy = useCallback(async (yamlContent: string) => {
     setDeployState("loading");
     try {
-      const res = await deployContract({ yaml_content: yamlContent, deployed_by: "workbench" });
+      const res = await deployContract({
+        name: contractName,
+        yaml_content: yamlContent,
+        deployed_by: "workbench",
+      });
       setDeployState("ok");
       setDeployMsg(`Deployed ${res.name} @ ${res.version}`);
     } catch (err) {
       setDeployState("err");
       setDeployMsg(String(err));
     }
-  }, []);
+  }, [contractName]);
 
   // ---- Download helpers ----
   const download = useCallback((filename: string, content: string, mime = "text/plain") => {

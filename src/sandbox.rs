@@ -41,6 +41,7 @@ const CLAIM_URL: &str = "https://app.datacontractgate.com/auth/signup";
 /// itself is matched structurally, not against this list.
 const ALLOWED_ENDPOINTS: &[&str] = &[
     "POST /contracts/deploy",
+    "POST /contracts/infer/json-schema",
     "GET /contracts",
     "GET /contracts/{id}",
     "GET /contracts/{id}/versions",
@@ -230,6 +231,10 @@ pub(crate) fn sandbox_route_allowed(method: &Method, path: &str) -> bool {
     match segs.as_slice() {
         ["me"] | ["v1", "me"] => get,
         ["contracts", "deploy"] => post,
+        // Preview-only: converts a JSON Schema and returns `yaml_content` +
+        // warnings without saving. Allowed alongside `/contracts/deploy` so
+        // a sandbox key can preview before it deploys.
+        ["contracts", "infer", "json-schema"] => post,
         ["contracts"] => get,
         ["contracts", id] => get && Uuid::parse_str(id).is_ok(),
         ["contracts", id, "versions"] => get && Uuid::parse_str(id).is_ok(),
@@ -334,6 +339,18 @@ mod tests {
         ));
         assert!(sandbox_route_allowed(&Method::GET, "/me"));
         assert!(sandbox_route_allowed(&Method::GET, "/v1/me"));
+        assert!(sandbox_route_allowed(
+            &Method::POST,
+            "/contracts/infer/json-schema"
+        ));
+    }
+
+    #[test]
+    fn allowlist_denies_json_schema_preview_on_wrong_method() {
+        assert!(!sandbox_route_allowed(
+            &Method::GET,
+            "/contracts/infer/json-schema"
+        ));
     }
 
     #[test]

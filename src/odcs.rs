@@ -945,8 +945,12 @@ fn flow_top_level_pairs(json: &str) -> Vec<(&str, &str)> {
 /// `type: object` paired with `properties`. A JSON Schema that happens to
 /// also carry top-level `name` and `version` strings (both valid `Contract`
 /// fields) would otherwise parse into a contract with an empty ontology and
-/// pass every event, so playground callers check this before `Contract`
-/// parsing, not after.
+/// pass every event — the live bug this importer fixes — so callers must
+/// check this before plain `Contract` parsing, not after.
+///
+/// Returns `false` when a top-level `ontology` key is present (native
+/// contracts win — see [`normalize_contract_yaml_with`]'s precedence note)
+/// or when the document already looks like ODCS ([`looks_like_odcs`]).
 ///
 /// Read from the top-level keys only, so a native contract whose *nested*
 /// `ontology.entities[].properties` happen to contain `type`/`properties`
@@ -958,19 +962,43 @@ pub fn looks_like_json_schema(yaml: &str) -> bool {
     let body = skip_yaml_preamble(yaml);
     if body.starts_with('{') {
         let pairs = flow_top_level_pairs(body);
+        if pairs.iter().any(|(k, _)| *k == "ontology") {
+            return false;
+        }
         return pairs.iter().any(|(k, _)| *k == "$schema")
             || (pairs.iter().any(|(k, v)| *k == "type" && *v == "object")
                 && pairs.iter().any(|(k, _)| *k == "properties"));
     }
     let pairs = top_level_pairs(yaml);
+    if pairs.iter().any(|(k, _)| *k == "ontology") || looks_like_odcs(yaml) {
+        return false;
+    }
     pairs.iter().any(|(k, _)| *k == "$schema")
         || (pairs.iter().any(|(k, v)| *k == "type" && *v == "object")
             && pairs.iter().any(|(k, _)| *k == "properties"))
 }
 
-/// Accept native DataContractGate YAML or an ODCS v3.x document and return
-/// the native contract YAML. Native input comes back unchanged. The second
-/// value lists anything in an ODCS document that did not map.
+/// `true` when a document that [`looks_like_json_schema`] *also* carries a
+/// top-level `name` or `version` key — both valid `Contract` fields, and
+/// exactly the shape of the live bug this importer fixes (a plain JSON
+/// Schema with `name`/`version` added so it would clear the old `Contract`
+/// parse). Converting it outright would be guessing at user intent, so
+/// [`normalize_contract_yaml_with`] rejects it instead of picking a side.
+fn json_schema_ambiguous_with_native_markers(yaml: &str) -> bool {
+    let body = skip_yaml_preamble(yaml);
+    let pairs = if body.starts_with('{') {
+        flow_top_level_pairs(body)
+    } else {
+        top_level_pairs(yaml)
+    };
+    pairs.iter().any(|(k, _)| *k == "name" || *k == "version")
+}
+
+/// Accept native DataContractGate YAML, an ODCS v3.x document, or a
+/// standalone JSON Schema document and return the native contract YAML.
+/// Native input comes back unchanged. The second value lists anything that
+/// did not map cleanly (ODCS) or any non-fatal conversion notes (JSON
+/// Schema — unenforced `format`s, etc.).
 pub fn normalize_contract_yaml(
     yaml: &str,
 ) -> Result<(std::borrow::Cow<'_, str>, Vec<String>), String> {
@@ -979,16 +1007,44 @@ pub fn normalize_contract_yaml(
 
 /// [`normalize_contract_yaml`] with a `schema_object` choice for ODCS
 /// documents that have several schema objects (see [`import_odcs_with`]).
-/// Ignored for native YAML.
+/// Ignored for native YAML and for JSON Schema input.
+///
+/// Precedence: native (has `ontology`) wins first, then ODCS, then JSON
+/// Schema — so an already-stored native contract that happens to also look
+/// ODCS- or JSON-Schema-ish on some incidental top-level key is never
+/// reinterpreted. This conversion applies only to incoming writes; stored
+/// versions are loaded as plain native YAML and never run back through here.
 pub fn normalize_contract_yaml_with<'a>(
     yaml: &'a str,
     schema_object: Option<&str>,
 ) -> Result<(std::borrow::Cow<'a, str>, Vec<String>), String> {
-    if !looks_like_odcs(yaml) {
-        return Ok((std::borrow::Cow::Borrowed(yaml), Vec::new()));
+    if looks_like_odcs(yaml) {
+        let r = import_odcs_with(yaml, schema_object).map_err(|e| format!("ODCS import: {e}"))?;
+        return Ok((std::borrow::Cow::Owned(r.yaml_content), r.warnings));
     }
-    let r = import_odcs_with(yaml, schema_object).map_err(|e| format!("ODCS import: {e}"))?;
-    Ok((std::borrow::Cow::Owned(r.yaml_content), r.warnings))
+    if looks_like_json_schema(yaml) {
+        if json_schema_ambiguous_with_native_markers(yaml) {
+            return Err(
+                "This document mixes JSON Schema markers (`type: object` / `properties` / \
+                 `$schema`) with a top-level `name` or `version` key, which makes it ambiguous \
+                 whether this is a JSON Schema document or a native DataContractGate contract. \
+                 Use the `json_schema` request field instead of putting it in `yaml_content` \
+                 (its `name` comes from the request, not the document), or remove the top-level \
+                 `name`/`version` keys from the pasted schema."
+                    .to_string(),
+            );
+        }
+        let value: serde_json::Value = serde_yaml::from_str(yaml)
+            .map_err(|e| format!("failed to parse JSON Schema: {e}"))?;
+        let name = value
+            .get("title")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("schema");
+        let result = crate::json_schema::convert(name, "1.0", &value)
+            .map_err(|e| e.to_message())?;
+        return Ok((std::borrow::Cow::Owned(result.yaml_content), result.warnings));
+    }
+    Ok((std::borrow::Cow::Borrowed(yaml), Vec::new()))
 }
 
 /// Parse contract YAML (native or ODCS v3.x) into a [`Contract`].
@@ -1539,6 +1595,8 @@ fn odcs_prop_to_field(m: &Mapping, full_name: &str) -> Result<FieldDefinition, S
     };
 
     Ok(FieldDefinition {
+        nullable: false,
+        strict_object: false,
         distribution,
         name: full_name.to_string(),
         field_type,
@@ -1835,5 +1893,68 @@ schema:
             nested[0].allowed_values,
             Some(vec![json!("USD"), json!("EUR")])
         );
+    }
+
+    // ---- JSON Schema detection in yaml_content (RFC scope B.2) ---------------
+
+    #[test]
+    fn looks_like_json_schema_detects_type_object_and_schema_dollar() {
+        assert!(looks_like_json_schema(
+            "{\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}}"
+        ));
+        assert!(looks_like_json_schema(
+            "type: object\nproperties:\n  id:\n    type: string\n"
+        ));
+        assert!(looks_like_json_schema(
+            "$schema: \"https://json-schema.org/draft/2020-12/schema\"\ntype: object\n"
+        ));
+    }
+
+    #[test]
+    fn looks_like_json_schema_defers_to_native_ontology() {
+        assert!(!looks_like_json_schema(
+            "version: \"1.0\"\nname: x\nontology:\n  entities: []\n"
+        ));
+    }
+
+    #[test]
+    fn looks_like_json_schema_defers_to_odcs() {
+        let odcs_doc = format!("apiVersion: v3.1.0\n{HEADER}      - name: id\n        logicalType: string\n");
+        assert!(!looks_like_json_schema(&odcs_doc));
+    }
+
+    #[test]
+    fn normalize_converts_plain_json_schema_in_yaml_content() {
+        let schema = "type: object\nrequired: [id]\nproperties:\n  id:\n    type: string\n";
+        let (native, warnings) = normalize_contract_yaml(schema).expect("conversion must succeed");
+        assert!(warnings.is_empty());
+        let contract: Contract = serde_yaml::from_str(&native).expect("valid native YAML");
+        assert_eq!(contract.ontology.entities[0].name, "id");
+        assert!(contract.ontology.entities[0].required);
+    }
+
+    #[test]
+    fn normalize_rejects_json_schema_mixed_with_top_level_name_and_version() {
+        // Exactly the live bug shape: a plain JSON Schema with `name`/
+        // `version` added so it would (previously) clear the old
+        // `Contract` parse and silently pass every event.
+        let doc = "name: invoice\nversion: \"1.0\"\ntype: object\nproperties:\n  id:\n    type: string\n";
+        let err = normalize_contract_yaml(doc).unwrap_err();
+        assert!(err.contains("ambiguous"), "{err}");
+    }
+
+    #[test]
+    fn normalize_leaves_native_yaml_untouched() {
+        let native = "version: \"1.0\"\nname: x\nontology:\n  entities:\n    - name: id\n      type: string\n";
+        let (out, warnings) = normalize_contract_yaml(native).unwrap();
+        assert_eq!(out.as_ref(), native);
+        assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn normalize_rejects_unsupported_json_schema_keywords_with_pointer() {
+        let doc = "type: object\nproperties:\n  a:\n    oneOf:\n      - type: string\n      - type: integer\n";
+        let err = normalize_contract_yaml(doc).unwrap_err();
+        assert!(err.contains("/properties/a/oneOf"), "{err}");
     }
 }

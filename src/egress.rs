@@ -787,6 +787,8 @@ mod tests {
 
     fn bare_field(name: &str) -> FieldDefinition {
         FieldDefinition {
+            nullable: false,
+            strict_object: false,
             distribution: None,
             name: name.into(),
             field_type: FieldType::String,
@@ -806,6 +808,8 @@ mod tests {
 
     fn field_with_transform(name: &str, kind: TransformKind) -> FieldDefinition {
         FieldDefinition {
+            nullable: false,
+            strict_object: false,
             transform: Some(Transform { kind, style: None }),
             ..bare_field(name)
         }

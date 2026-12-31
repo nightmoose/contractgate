@@ -789,7 +789,7 @@ function PlaygroundContent() {
         <div className="space-y-4">
           <div>
             <label className="block text-xs text-slate-500 uppercase tracking-wider mb-2">
-              Contract YAML
+              Contract YAML <span className="normal-case text-slate-600">(or a plain JSON Schema, auto-detected)</span>
             </label>
             <textarea
               value={yaml_}
@@ -869,6 +869,15 @@ function PlaygroundContent() {
             {result ? (
               <div>
                 <ResultBanner result={result} />
+
+                {/* Conversion warnings (e.g. a JSON Schema format that isn't enforced) */}
+                {result.warnings && result.warnings.length > 0 && (
+                  <div className="mb-4 text-xs text-amber-400 bg-amber-900/10 border border-amber-800/40 rounded-lg p-3 space-y-1">
+                    {result.warnings.map((w, i) => (
+                      <p key={i}>⚠ {w}</p>
+                    ))}
+                  </div>
+                )}
 
                 {/* Violations list */}
                 {result.violations.length > 0 && (

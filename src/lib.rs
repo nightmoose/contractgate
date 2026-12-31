@@ -22,6 +22,7 @@ pub mod error;
 pub mod infer;
 pub mod infer_avro;
 pub mod infer_proto;
+pub mod json_schema;
 pub mod odcs;
 pub mod payload_redaction;
 pub mod rate_limit;

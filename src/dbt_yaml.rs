@@ -637,6 +637,8 @@ fn import_column(
     }
 
     Ok(FieldDefinition {
+        nullable: false,
+        strict_object: false,
         distribution: None,
         name,
         field_type,
