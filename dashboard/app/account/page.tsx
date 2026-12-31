@@ -90,6 +90,11 @@ function AccountContent() {
   // Revocation state
   const [revoking, setRevoking] = useState<string | null>(null);
 
+  // Starter key (RFC-108 signup key bootstrap) fallback replacement state —
+  // for a user who missed FirstKeyPanel's one-time reveal entirely.
+  const [replacingStarterKey, setReplacingStarterKey] = useState(false);
+  const [starterKeyError, setStarterKeyError] = useState<string | null>(null);
+
   // RFC-085: per-member role change / remove state (owner/admin only).
   const [memberActionError, setMemberActionError] = useState<string | null>(null);
   const [changingRole, setChangingRole] = useState<string | null>(null);
@@ -212,6 +217,36 @@ function AccountContent() {
     }
     await loadKeys();
     setRevoking(null);
+  }
+
+  // RFC-124: fallback for a user who missed FirstKeyPanel's one-time reveal
+  // of their automatically issued starter key entirely (closed the tab,
+  // dismissed it unread, or never saw it render). Goes through the same
+  // atomic replace path FirstKeyPanel's "Replace this key" button uses.
+  async function handleReplaceStarterKey() {
+    if (!confirm("Replace your starter key? If one was issued automatically, it stops working within 60 seconds.")) return;
+    setReplacingStarterKey(true);
+    setStarterKeyError(null);
+    try {
+      const res = await fetch("/api/keys/bootstrap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ replace: true }),
+      });
+      const data = await res.json();
+      if (data.issued) {
+        setCreatedKey(data.raw_key as string);
+        await loadKeys();
+      } else if (data.reason === "no_prior_key") {
+        setStarterKeyError("No automatic starter key was issued for this account — use + New key instead.");
+      } else {
+        setStarterKeyError("Could not replace the starter key right now.");
+      }
+    } catch {
+      setStarterKeyError("Network error — please try again");
+    } finally {
+      setReplacingStarterKey(false);
+    }
   }
 
   // Load org members and pending invites when org is resolved.
@@ -551,6 +586,18 @@ function AccountContent() {
               + New key
             </button>
           )}
+        </div>
+
+        {/* RFC-124: fallback for a missed one-time reveal of an automatically issued key. */}
+        <div className="mb-4 flex items-center gap-3">
+          <button
+            onClick={handleReplaceStarterKey}
+            disabled={replacingStarterKey}
+            className="text-xs text-slate-500 hover:text-slate-300 underline decoration-dotted disabled:opacity-50"
+          >
+            {replacingStarterKey ? "Checking…" : "Missed your starter key? Replace it"}
+          </button>
+          {starterKeyError && <p className="text-xs text-red-400">{starterKeyError}</p>}
         </div>
 
         {/* New key form */}

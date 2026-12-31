@@ -123,6 +123,7 @@ them by name only.
 | 121 | [AISchemaGate MCP proxy demo](rfcs/121-aisg-mcp-proxy-demo.md) | Shipped (example) |
 | 122 | [Semantic contract search (prototype)](rfcs/122-semantic-contract-search.md) | Enabled on staging and prod (paid plans) |
 | 123 | [AISchemaGate streaming validation](rfcs/123-aisg-streaming-validation.md) | Accepted |
+| 124 | [Signup key bootstrap](rfcs/124-signup-key-bootstrap.md) | Shipped |
 
 ---
 
@@ -139,6 +140,8 @@ them by name only.
 | **Superseded** | Replaced by a later RFC listed in the notes column; kept for design context. |
 
 ---
+
+*2026-12-30: RFC-124: a new user's first authenticated dashboard view auto-issues a permanent API key (one per org, owners only, orgs created on or after `2026-12-31T00:00:00Z`, skipping sandbox orgs and any org with an existing key) and shows it once with a copyable terminal script that deploys a starter contract and makes one `dry_run=true` call to `/v1/ingest` (DataContractGate) or `/egress` (AISchemaGate) against the dashboard's own `NEXT_PUBLIC_API_URL`. `public.bootstrap_signup_key()` (migration `064_signup_key_bootstrap.sql`) issues or, on explicit request, replaces the key atomically under an advisory lock; a missing migration degrades to `{ issued: false }` rather than breaking sign-in. Kill switch `AUTO_SIGNUP_KEY_ENABLED=false`, default on. See `docs/rfcs/124-signup-key-bootstrap.md`.*
 
 *2026-12-22: `POST /v1/sandbox/key`, unauthenticated: mints an ephemeral `sandbox`-plan org plus one `cg_live_` key good for 48h, so a coding agent can deploy -> ingest -> egress with zero human signup. Capped at 3 mints per IP per rolling 24h (`sandbox_key_mints` table), 2 req/s burst 5 per key, 500 events/day (a daily variant of the RFC-083 monthly counter), 3 contracts (the existing Free cap), and a deny-by-default route allowlist enforced in `require_api_key` (`src/sandbox.rs::sandbox_route_allowed`). `api_keys.user_id` is now nullable (sandbox keys have no human owner) rather than a fabricated `auth.users` row; `orgs.expires_at` / `api_keys.expires_at` are additive NULL-default columns. A 15-minute background task (plus an optional pg_cron hook) hard-deletes expired sandbox orgs. Migration `062_sandbox_keys.sql`. No new RFC. See `docs/sandbox-key-reference.md`.*
 

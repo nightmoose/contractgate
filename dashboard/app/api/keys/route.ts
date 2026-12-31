@@ -16,59 +16,14 @@
  *   • Perform a same-origin CSRF check (Origin or Referer must match Host).
  */
 
-import crypto from "crypto";
 import { createClient } from "@/lib/supabase/server";
-import { supabaseServerUrl } from "@/lib/supabase/env";
-import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function getServiceClient() {
-  return createServiceClient(
-    supabaseServerUrl(),
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
-}
-
-/** Resolve the session user's primary org via org_memberships. */
-async function resolveOrgId(userId: string): Promise<string | null> {
-  const svc = getServiceClient();
-  const { data } = await svc
-    .from("org_memberships")
-    .select("org_id")
-    .eq("user_id", userId)
-    .is("deleted_at", null)
-    .order("joined_at", { ascending: true })
-    .limit(1)
-    .single();
-  return data?.org_id ?? null;
-}
-
-/**
- * Same-origin CSRF check: Origin (or Referer) host must match the request
- * Host header.  Browser same-origin requests always send one of these; a
- * cross-origin request from an attacker-controlled page will either send a
- * different origin or (on older browsers) no origin at all.
- *
- * Rejects if neither header is present — a missing origin from a
- * same-origin browser fetch should not happen in practice.
- */
-function isSameOrigin(request: Request): boolean {
-  const host = request.headers.get("host");
-  if (!host) return false;
-
-  const origin = request.headers.get("origin");
-  const referer = request.headers.get("referer");
-  const source = origin ?? referer;
-  if (!source) return false;
-
-  try {
-    return new URL(source).host === host;
-  } catch {
-    return false;
-  }
-}
+import {
+  getServiceClient,
+  resolveOrgId,
+  isSameOrigin,
+  generateUniqueApiKey,
+} from "@/lib/api-key-issuance";
 
 // ── POST /api/keys ────────────────────────────────────────────────────────────
 
@@ -109,20 +64,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "no org found for user" }, { status: 404 });
   }
 
-  // 5. Generate raw key server-side with CSPRNG.
-  //    Format: cg_live_ + 48 lowercase hex chars = 56 chars total.
-  //    24 random bytes → 48 hex chars (192 bits of entropy).
-  const rawKey = `cg_live_${crypto.randomBytes(24).toString("hex")}`;
-
-  // 6. Derive prefix and hash — must match api_key_auth.rs exactly.
-  //    key_prefix = first 12 chars of rawKey ("cg_live_XXXX")
-  //    key_hash   = base64( sha256(rawKey as UTF-8 bytes) )
-  const keyPrefix = rawKey.slice(0, 12);
-  const keyHash = crypto.createHash("sha256").update(rawKey, "utf8").digest("base64");
-
-  // 7. Insert via service role (bypasses RLS insert block after migration 027).
-  //    Raw key is NEVER logged — only hash and prefix reach the DB.
+  // 5. Generate raw key server-side with CSPRNG, regenerating on a prefix
+  //    collision (shared with the signup key bootstrap route).
   const svc = getServiceClient();
+  const { rawKey, keyPrefix, keyHash } = await generateUniqueApiKey(async (prefix) => {
+    const { count } = await svc
+      .from("api_keys")
+      .select("id", { count: "exact", head: true })
+      .eq("key_prefix", prefix);
+    return (count ?? 0) > 0;
+  });
+
+  // 6. Insert via service role (bypasses RLS insert block after migration 027).
+  //    Raw key is NEVER logged — only hash and prefix reach the DB.
   const { data: inserted, error: insertErr } = await svc
     .from("api_keys")
     .insert({
