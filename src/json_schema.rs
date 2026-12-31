@@ -40,9 +40,15 @@
 //! Everything else — general `oneOf`/`anyOf`/`allOf`, `not`, `if`/`then`/
 //! `else`, `dependentRequired`/`dependentSchemas`, `patternProperties`,
 //! schema-valued `additionalProperties`, `minItems`/`maxItems`/
-//! `uniqueItems`/`prefixItems`, `multipleOf`, remote or recursive `$ref`,
-//! boolean subschemas, and multi-type unions other than nullable — is
-//! rejected.
+//! `uniqueItems`/`prefixItems`, `minProperties`/`maxProperties`,
+//! `minContains`/`maxContains`, `additionalItems`, `multipleOf`,
+//! `$dynamicRef`/`$recursiveRef`, remote or recursive `$ref`, boolean
+//! subschemas, and multi-type unions other than nullable — is rejected.
+//! More generally: every keyword on every schema node (root, `properties`,
+//! `items`, `$defs`/`definitions` entries, `anyOf`/`allOf` branches) is
+//! checked against an allowlist of handled keywords plus annotations; a
+//! keyword this importer has no explicit opinion on is rejected too, not
+//! silently ignored.
 
 use crate::contract::{Contract, EgressLeakageMode, FieldDefinition, FieldType, Ontology};
 use serde_json::{Map, Value};
@@ -247,6 +253,43 @@ const REJECTED_KEYS: &[(&str, &str)] = &[
     ),
     ("unevaluatedItems", "`unevaluatedItems` is not supported in v1"),
     ("oneOf", "general `oneOf` is not supported in v1"),
+    ("minProperties", "`minProperties` is not supported in v1"),
+    ("maxProperties", "`maxProperties` is not supported in v1"),
+    ("minContains", "`minContains` is not supported in v1"),
+    ("maxContains", "`maxContains` is not supported in v1"),
+    ("additionalItems", "`additionalItems` is not supported in v1"),
+    ("$dynamicRef", "`$dynamicRef` is not supported in v1"),
+    ("$recursiveRef", "`$recursiveRef` is not supported in v1"),
+];
+
+/// Keywords the converter actually understands on a schema-object node, plus
+/// the definition containers and the no-validation-effect `$anchor`. Any key
+/// on a schema node that is neither here, in [`ANNOTATION_KEYS`], nor in
+/// [`REJECTED_KEYS`] (which gets its own, more specific message) is an
+/// unrecognized keyword and must be rejected — silently ignoring it would
+/// let a contract quietly accept data the original schema forbids.
+const ALLOWED_SCHEMA_KEYS: &[&str] = &[
+    "type",
+    "properties",
+    "required",
+    "items",
+    "enum",
+    "const",
+    "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "minLength",
+    "maxLength",
+    "pattern",
+    "format",
+    "additionalProperties",
+    "$ref",
+    "anyOf",
+    "allOf",
+    "$defs",
+    "definitions",
+    "$anchor",
 ];
 
 fn reject_known_unsupported_keywords(obj: &Map<String, Value>, pointer: &str, ctx: &mut Ctx) {
@@ -255,6 +298,35 @@ fn reject_known_unsupported_keywords(obj: &Map<String, Value>, pointer: &str, ct
             ctx.reject(&format!("{pointer}/{key}"), *reason);
         }
     }
+}
+
+/// Reject any key on this schema node that the importer doesn't recognize at
+/// all — neither handled, nor an annotation, nor already covered by
+/// [`REJECTED_KEYS`]'s more specific message. This is what turns "silently
+/// ignored" into "rejected with a pointer" for keywords nobody has written a
+/// dedicated check for yet.
+fn reject_unrecognized_keywords(obj: &Map<String, Value>, pointer: &str, ctx: &mut Ctx) {
+    for key in obj.keys() {
+        if ALLOWED_SCHEMA_KEYS.contains(&key.as_str()) || ANNOTATION_KEYS.contains(&key.as_str()) {
+            continue;
+        }
+        if REJECTED_KEYS.iter().any(|(k, _)| k == key) {
+            continue;
+        }
+        ctx.reject(
+            &format!("{pointer}/{key}"),
+            format!("`{key}` is not a keyword this importer's v1 supported subset understands"),
+        );
+    }
+}
+
+/// Combined keyword gate for a schema-object node: the keywords with a
+/// specific "why" ([`reject_known_unsupported_keywords`]) plus the
+/// catch-all for anything else unrecognized
+/// ([`reject_unrecognized_keywords`]).
+fn check_keywords(obj: &Map<String, Value>, pointer: &str, ctx: &mut Ctx) {
+    reject_known_unsupported_keywords(obj, pointer, ctx);
+    reject_unrecognized_keywords(obj, pointer, ctx);
 }
 
 // ---------------------------------------------------------------------------
@@ -294,7 +366,7 @@ pub fn convert(name: &str, version: &str, schema: &Value) -> Result<JsonSchemaIm
         unsupported: Vec::new(),
     };
 
-    reject_known_unsupported_keywords(obj, "", &mut ctx);
+    check_keywords(obj, "", &mut ctx);
     if obj.contains_key("anyOf") || obj.contains_key("allOf") {
         // The root itself being an anyOf/allOf wrapper around an object
         // schema is not part of the recommended v1 subset — only
@@ -492,6 +564,12 @@ fn resolve_object_schema(
     depth: usize,
     ctx: &mut Ctx,
 ) -> Option<FieldDefinition> {
+    // Every keyword on this node is checked up front, before any of the
+    // $ref/allOf/anyOf early returns below — so an unrecognized or
+    // explicitly-unsupported sibling keyword never slips through un-checked
+    // just because this node happened to take one of those paths.
+    check_keywords(obj, pointer, ctx);
+
     // --- $ref (and the single-entry allOf-wraps-a-ref idiom) ---
     if let Some(ref_val) = obj.get("$ref") {
         return resolve_ref_field(name, ref_val, required, pointer, depth, ctx);
@@ -522,8 +600,6 @@ fn resolve_object_schema(
     if let Some(Value::Array(branches)) = obj.get("anyOf") {
         return resolve_nullable_anyOf(name, obj, branches, required, pointer, depth, ctx);
     }
-
-    reject_known_unsupported_keywords(obj, pointer, ctx);
 
     // --- nullable type-array idiom, or a plain scalar type string ---
     let (base_type_tag, nullable) = match obj.get("type") {
@@ -1464,6 +1540,98 @@ mod tests {
             }
             other => panic!("expected Unsupported, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn min_properties_is_rejected() {
+        let err = convert_err(json!({
+            "type": "object",
+            "minProperties": 1,
+            "properties": {"id": {"type": "string"}}
+        }));
+        match err {
+            ConvertError::Unsupported(items) => {
+                assert!(items.iter().any(|u| u.pointer == "/minProperties"), "{items:?}");
+            }
+            other => panic!("expected Unsupported, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn max_properties_is_rejected() {
+        let err = convert_err(json!({
+            "type": "object",
+            "properties": {
+                "bag": {"type": "object", "maxProperties": 5, "properties": {"id": {"type": "string"}}}
+            }
+        }));
+        match err {
+            ConvertError::Unsupported(items) => {
+                assert!(
+                    items.iter().any(|u| u.pointer == "/properties/bag/maxProperties"),
+                    "{items:?}"
+                );
+            }
+            other => panic!("expected Unsupported, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn additional_items_is_rejected() {
+        let err = convert_err(json!({
+            "type": "object",
+            "properties": {
+                "tags": {"type": "array", "items": {"type": "string"}, "additionalItems": false}
+            }
+        }));
+        match err {
+            ConvertError::Unsupported(items) => {
+                assert!(
+                    items.iter().any(|u| u.pointer == "/properties/tags/additionalItems"),
+                    "{items:?}"
+                );
+            }
+            other => panic!("expected Unsupported, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn arbitrary_unknown_keyword_is_rejected() {
+        let err = convert_err(json!({
+            "type": "object",
+            "properties": {
+                "amount": {"type": "number", "totallyMadeUpKeyword": 42}
+            }
+        }));
+        match err {
+            ConvertError::Unsupported(items) => {
+                assert!(
+                    items.iter().any(|u| u.pointer == "/properties/amount/totallyMadeUpKeyword"),
+                    "{items:?}"
+                );
+            }
+            other => panic!("expected Unsupported, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn defs_container_and_annotations_are_still_accepted() {
+        let (c, _) = convert_ok(json!({
+            "type": "object",
+            "title": "Order",
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$defs": {
+                "Address": {
+                    "type": "object",
+                    "description": "a mailing address",
+                    "properties": {"city": {"type": "string"}}
+                }
+            },
+            "properties": {
+                "home": {"$ref": "#/$defs/Address", "description": "home address"}
+            }
+        }));
+        assert_eq!(field(&c, "home").field_type, FieldType::Object);
     }
 
     #[test]
