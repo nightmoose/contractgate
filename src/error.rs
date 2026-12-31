@@ -38,12 +38,6 @@ pub enum AppError {
     #[error("Unauthorized: missing or invalid API key")]
     Unauthorized,
 
-    /// An API key sent as `Authorization: Bearer cg_...`. Bearer is for
-    /// dashboard session tokens; say where the key goes instead of the
-    /// generic 401.
-    #[error("Unauthorized: send API keys in the x-api-key header, not Authorization: Bearer")]
-    ApiKeyInBearer,
-
     /// P1-1: per-key token-bucket exhausted.  429.
     /// RFC-103: carries the `RateLimitOutcome` so `IntoResponse` can attach
     /// `X-RateLimit-*` + `Retry-After` headers on the 429.
@@ -250,9 +244,7 @@ impl IntoResponse for AppError {
             AppError::UnsupportedMediaType(_) => {
                 (StatusCode::UNSUPPORTED_MEDIA_TYPE, self.to_string())
             }
-            AppError::Unauthorized | AppError::ApiKeyInBearer => {
-                (StatusCode::UNAUTHORIZED, self.to_string())
-            }
+            AppError::Unauthorized => (StatusCode::UNAUTHORIZED, self.to_string()),
             // RFC-103: emit the IETF-draft rate-limit headers + RFC 6585
             // Retry-After so clients can back off intelligently.
             AppError::RateLimitExceeded(outcome) => {
