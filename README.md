@@ -166,23 +166,23 @@ The comparison table is Self-Hosted Free: real login with `CONTRACTGATE_SELF_HOS
 
 ## Self-Hosted Free vs Cloud
 
-| Capability | Self-Hosted Free | Cloud Free / Pro / Enterprise |
+| Capability | Self-Hosted Free | Cloud Free / Starter / Pro / Enterprise |
 |---|---|---|
-| Validation engine | ✅ Unlimited (local) | ✅ 100K / 25M / Unlimited events/month |
-| Contracts | ✅ Unlimited | ✅ 3 / Unlimited (fair use) / Unlimited |
-| Contract versions | ✅ Unlimited | ✅ 3 per contract / Unlimited (fair use) / Unlimited |
+| Validation engine | ✅ Unlimited (local) | ✅ 100K / 2.5M / 25M / Unlimited events/month |
+| Contracts | ✅ Unlimited | ✅ 3 / 25 / Unlimited (fair use) / Unlimited |
+| Contract versions | ✅ Unlimited | ✅ 3 per contract / Unlimited (fair use) / Unlimited (fair use) / Unlimited |
 | Playground | ✅ | ✅ |
-| Audit log | ✅ Local Postgres | ✅ 7 / 90 / Custom days retention |
+| Audit log | ✅ Local Postgres | ✅ 7 / 90 / 90 / Custom days retention |
 | Live event stream | ✅ | ✅ |
 | Auth & API keys | ✅ | ✅ |
-| Multi-tenancy | ✅ | ✅ Pro |
-| Visual contract builder | ✅ | ✅ Pro |
-| AI inference (JSON → YAML) | ✅ | ✅ Pro |
-| Quarantine + replay | ✅ | ✅ Pro |
-| PII transform rules | ✅ | ✅ Pro |
-| Semantic versioning UI | ✅ | ✅ Pro |
-| GitHub sync | ✅ | ✅ Pro |
-| Team invites & roles | ✅ | ✅ Pro |
+| Multi-tenancy | ✅ | ✅ Starter |
+| Visual contract builder | ✅ | ✅ Starter |
+| AI inference (JSON → YAML) | ✅ | ✅ Starter |
+| Quarantine + replay | ✅ | ✅ Starter |
+| PII transform rules | ✅ | ✅ Starter |
+| Semantic versioning UI | ✅ | ✅ Starter |
+| GitHub sync | ✅ | ✅ Starter |
+| Team invites & roles | ✅ | ✅ Starter |
 | SSO / SAML | ❌ | ✅ Enterprise |
 | Managed hosting + SLA | ❌ Self-hosted | ✅ |
 
