@@ -81,8 +81,10 @@ Reference: <https://github.com/nightmoose/contractgate/blob/main/docs/public-pla
   and `POST /public/playground/validate` do not need the key.
 - Add `.env` / `.env.local` to `.gitignore` if the user's project stores it there.
 
-Every request below sends the key as the `X-Api-Key` header. (MCP tools read
-the same key from the host process environment.)
+Every request below sends the key as the `X-Api-Key` header, or alternatively
+as `Authorization: Bearer <key>`. Sending both headers with different keys
+returns `400`. (MCP tools read the same key from the host process
+environment.)
 
 > **If your job is to validate an LLM's JSON output** rather than wire up
 > data ingestion, switch to [`llm-output-validation.md`](llm-output-validation.md)
@@ -482,7 +484,7 @@ At <https://app.datacontractgate.com> → **Contracts → your contract**:
 
 | Status | Meaning | Fix |
 |---|---|---|
-| `401` | Missing or invalid `X-Api-Key`. | Check `CONTRACTGATE_API_KEY` is exported and not truncated. |
+| `401` | Missing or invalid `X-Api-Key` (or `Authorization: Bearer <key>`). | Check `CONTRACTGATE_API_KEY` is exported and not truncated. |
 | `403` | Key is not authorized for this contract (keys can be scoped to a contract set). | Use a key scoped to this contract, or widen the key's scope in the dashboard. |
 | `404` | Unknown `contract_id`, or it belongs to another org. | Re-read `contract_id` from the §4 response. |
 | `409` | `(name, version)` already deployed. | Bump `version:` in the YAML. |
